@@ -1,5 +1,7 @@
 package com.tn.imagic.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,31 +34,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.tn.imagic.data.AiEngineMode
 import com.tn.imagic.data.ImagicUiState
-import com.tn.imagic.data.MotionStyle
+import com.tn.imagic.data.MotionPreset
 import com.tn.imagic.ui.components.BeforeAfterSlider
 import com.tn.imagic.ui.theme.ImagicColors
 
 @Composable
 fun ImageResultScreen(
     uiState: ImagicUiState,
-    onMotionStyleSelected: (MotionStyle) -> Unit,
+    onMotionPresetSelected: (MotionPreset) -> Unit,
+    onRetryImage: () -> Unit,
     onDownloadImage: () -> Unit,
     onProceedToMotion: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val beforeBitmap = uiState.sourceBitmap
-    val afterBitmap = uiState.enhancedBitmap ?: beforeBitmap
+    val afterBitmap = uiState.generatedBitmap
 
     Column(
         modifier = modifier
@@ -63,7 +70,7 @@ fun ImageResultScreen(
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // AI engine status banner + optional shortcut to Settings
+        // AI status header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -71,8 +78,11 @@ fun ImageResultScreen(
                 .background(ImagicColors.SurfaceCard)
                 .border(
                     1.dp,
-                    if (uiState.lastEngineUsed == AiEngineMode.GEMINI_API) ImagicColors.Gold.copy(alpha = 0.65f)
-                    else ImagicColors.Emerald.copy(alpha = 0.45f),
+                    when {
+                        afterBitmap != null -> ImagicColors.EmeraldLight.copy(alpha = 0.7f)
+                        uiState.imageError != null -> ImagicColors.Danger.copy(alpha = 0.7f)
+                        else -> ImagicColors.Gold.copy(alpha = 0.65f)
+                    },
                     RoundedCornerShape(12.dp)
                 )
                 .clickable(onClick = onOpenSettings)
@@ -85,29 +95,33 @@ fun ImageResultScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = if (uiState.imageError != null) Icons.Rounded.ErrorOutline
+                    else Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = if (uiState.lastEngineUsed == AiEngineMode.GEMINI_API) ImagicColors.GoldLight
-                    else ImagicColors.EmeraldLight,
+                    tint = when {
+                        afterBitmap != null -> ImagicColors.EmeraldLight
+                        uiState.imageError != null -> ImagicColors.Danger
+                        else -> ImagicColors.GoldLight
+                    },
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
                         text = when {
-                            uiState.lastUsedImageGen -> "Mode Realistis • Dibuat oleh Gemini AI"
-                            uiState.lastEngineUsed == AiEngineMode.GEMINI_API -> "Mode Realistis • Dipandu Gemini AI"
-                            uiState.lastUsedFallback -> "Fallback: Mode Realistis Lokal (Offline)"
-                            else -> "Mode Realistis Lokal (Offline)"
+                            uiState.isGeneratingImage -> uiState.processingMessage.ifBlank { "Membuat image hyper-realistik..." }
+                            afterBitmap != null -> "Hyper-Realistic AI • ${uiState.generatedImageModel ?: "Gemini"}"
+                            uiState.imageError != null -> "Gagal Generate Hyper-Realistic AI"
+                            else -> "Siap dibuatkan gambar hyper-realistik"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = ImagicColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!uiState.aiArtDirection.isNullOrBlank()) {
+                    if (!uiState.aiCaption.isNullOrBlank()) {
                         Text(
-                            text = uiState.aiArtDirection,
+                            text = uiState.aiCaption,
                             style = MaterialTheme.typography.labelSmall,
                             color = ImagicColors.GoldLight,
                             maxLines = 2,
@@ -124,22 +138,116 @@ fun ImageResultScreen(
             )
         }
 
-        // Before / After Interactive Slider
-        if (beforeBitmap != null && afterBitmap != null) {
+        // Main preview area: Before/After when real AI image exists, clear Error/Loading state otherwise
+        if (uiState.isGeneratingImage) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(290.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ImagicColors.NavyBlue)
+                    .border(1.dp, ImagicColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = ImagicColors.GoldLight,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Text(
+                        text = uiState.processingMessage.ifBlank { "Membuat image hyper-realistik..." },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ImagicColors.GoldLight
+                    )
+                }
+            }
+        } else if (beforeBitmap != null && afterBitmap != null) {
             BeforeAfterSlider(
                 beforeBitmap = beforeBitmap,
                 afterBitmap = afterBitmap
             )
+        } else {
+            // Show original photo + explicit error card (NO fake color filter fallback!)
+            if (beforeBitmap != null) {
+                Image(
+                    bitmap = remember(beforeBitmap) { beforeBitmap.asImageBitmap() },
+                    contentDescription = "Foto asli hasil scan",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, ImagicColors.OutlineSubtle, RoundedCornerShape(18.dp))
+                )
+            }
+            if (!uiState.imageError.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ImagicColors.DangerContainer.copy(alpha = 0.72f))
+                        .border(1.dp, ImagicColors.Danger.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Error Gemini Image AI",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFFCA5A5)
+                    )
+                    Text(
+                        text = uiState.imageError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ImagicColors.TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onRetryImage,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ImagicColors.Gold,
+                                contentColor = Color(0xFF1F1400)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Coba Lagi", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            border = BorderStroke(1.dp, ImagicColors.EmeraldLight),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ImagicColors.EmeraldLight),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pengaturan")
+                        }
+                    }
+                }
+            }
         }
 
-        // Download Image (PNG) button
+        // Download Image (PNG) button — only enabled for genuine AI hyper-realistic image
         OutlinedButton(
             onClick = onDownloadImage,
             enabled = !uiState.isExportingImage && afterBitmap != null,
             shape = RoundedCornerShape(12.dp),
-            border = androidx.compose.foundation.BorderStroke(1.2.dp, ImagicColors.EmeraldLight),
+            border = BorderStroke(
+                1.2.dp,
+                if (afterBitmap != null) ImagicColors.EmeraldLight else ImagicColors.OutlineSubtle
+            ),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = ImagicColors.CorporateDarkGreen.copy(alpha = 0.65f),
+                containerColor = ImagicColors.CorporateDarkGreen.copy(alpha = 0.55f),
                 contentColor = ImagicColors.TextPrimary
             ),
             modifier = Modifier
@@ -158,7 +266,7 @@ fun ImageResultScreen(
                 Icon(
                     imageVector = Icons.Rounded.Download,
                     contentDescription = null,
-                    tint = ImagicColors.EmeraldLight,
+                    tint = if (afterBitmap != null) ImagicColors.EmeraldLight else ImagicColors.TextMuted,
                     modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -169,7 +277,7 @@ fun ImageResultScreen(
             }
         }
 
-        // Prominent Gold-Bordered Motion CTA Card
+        // Prominent Gold-Bordered AI Motion CTA Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,11 +290,7 @@ fun ImageResultScreen(
                         )
                     )
                 )
-                .border(
-                    width = 1.8.dp,
-                    color = ImagicColors.Gold,
-                    shape = RoundedCornerShape(16.dp)
-                )
+                .border(1.8.dp, ImagicColors.Gold, RoundedCornerShape(16.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -200,22 +304,21 @@ fun ImageResultScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "Hidupkan Gambar Ini!",
+                        text = "Gerakkan Gambar dengan AI!",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = ImagicColors.GoldLight
                     )
                     Text(
-                        text = "Pilih gaya animasi sinematik untuk Short Movie:",
+                        text = "Pilih gaya gerakan nyata (Image-to-Video AI):",
                         style = MaterialTheme.typography.labelSmall,
                         color = ImagicColors.TextSecondary
                     )
                 }
             }
 
-            // Animation Style Selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MotionStyle.entries.forEach { style ->
-                    val isSelected = uiState.selectedMotionStyle == style
+                MotionPreset.entries.forEach { preset ->
+                    val isSelected = uiState.selectedMotionPreset == preset
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -230,21 +333,21 @@ fun ImageResultScreen(
                                 else ImagicColors.OutlineSubtle,
                                 shape = RoundedCornerShape(10.dp)
                             )
-                            .clickable { onMotionStyleSelected(style) }
+                            .clickable { onMotionPresetSelected(preset) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
                             Text(
-                                text = style.displayName,
+                                text = preset.displayName,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 ),
                                 color = if (isSelected) ImagicColors.GoldLight else ImagicColors.TextPrimary
                             )
                             Text(
-                                text = style.subtitle,
+                                text = preset.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ImagicColors.TextMuted
                             )
@@ -279,7 +382,7 @@ fun ImageResultScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Ya, Buat Motion / Short Movie",
+                    text = "Lanjut ke Motion AI (Video Bergerak)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
                 )
             }

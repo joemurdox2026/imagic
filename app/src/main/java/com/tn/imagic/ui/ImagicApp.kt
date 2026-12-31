@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,14 +58,13 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
         }
     }
 
-    // Full-screen whouare-style camera scanner (no bottom nav or top chrome obscuring camera)
     if (uiState.destination == AppDestination.CAMERA_SCAN) {
         Box(modifier = Modifier.fillMaxSize()) {
             ScanScreen(
                 hasApiKey = uiState.hasApiKey,
-                isProcessing = uiState.isProcessing,
+                isProcessing = uiState.isGeneratingImage,
                 processingMessage = uiState.processingMessage,
-                onCapturedAndGenerate = viewModel::scanAndCreateRealisticImage,
+                onCapturedAndGenerate = viewModel::scanAndCreateHyperRealisticImage,
                 onPickGalleryUri = viewModel::loadImageFromGalleryUriAndGenerate,
                 onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
                 onBackToHome = viewModel::openHome,
@@ -73,7 +73,7 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 110.dp)
             )
@@ -81,7 +81,6 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
         return
     }
 
-    // Home Dashboard mirrors whouare's clean HomeScreen (its own header + grid)
     if (uiState.destination == AppDestination.HOME) {
         Box(modifier = Modifier.fillMaxSize()) {
             HomeScreen(
@@ -97,7 +96,7 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp)
             )
@@ -108,7 +107,6 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
         return
     }
 
-    // Studio (Image / Motion) & Settings screens
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -186,7 +184,6 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                     .imePadding()
             ) {
                 TopHeader(
-                    activeEngine = uiState.preferredEngine,
                     hasApiKey = uiState.hasApiKey,
                     isSettingsSelected = uiState.destination == AppDestination.SETTINGS,
                     onSettingsClick = { viewModel.selectDestination(AppDestination.SETTINGS) },
@@ -203,7 +200,8 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                         StudioStep.SCAN -> Unit
                         StudioStep.IMAGE -> ImageResultScreen(
                             uiState = uiState,
-                            onMotionStyleSelected = viewModel::selectMotionStyle,
+                            onMotionPresetSelected = viewModel::selectMotionPreset,
+                            onRetryImage = viewModel::retryHyperRealisticImage,
                             onDownloadImage = viewModel::downloadImagePng,
                             onProceedToMotion = { viewModel.selectStep(StudioStep.MOTION) },
                             onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
@@ -212,9 +210,12 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
 
                         StudioStep.MOTION -> MotionStudioScreen(
                             uiState = uiState,
-                            onMotionStyleSelected = viewModel::selectMotionStyle,
+                            onMotionPresetSelected = viewModel::selectMotionPreset,
+                            onCustomPromptChanged = viewModel::updateCustomMotionPrompt,
+                            onGenerateMotion = viewModel::generateAiMotionVideo,
                             onDownloadVideo = viewModel::downloadMotionMp4,
                             onDownloadImage = viewModel::downloadImagePng,
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
                             onBackToScan = viewModel::restartScan,
                             modifier = Modifier.weight(1f)
                         )
@@ -222,8 +223,8 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                 } else {
                     SettingsScreen(
                         uiState = uiState,
-                        onSelectEngine = viewModel::selectPreferredEngine,
                         onSaveApiKey = viewModel::saveApiKey,
+                        onSaveModelOverrides = viewModel::saveModelOverrides,
                         onTestConnection = viewModel::testGeminiConnection,
                         onClearApiKey = viewModel::clearApiKey,
                         modifier = Modifier.weight(1f)

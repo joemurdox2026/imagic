@@ -5,24 +5,19 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.tn.imagic.data.AiEngineMode
 import com.tn.imagic.data.ApiKeyStatus
 import com.tn.imagic.data.AppDestination
 import com.tn.imagic.data.GeminiApiClient
 import com.tn.imagic.data.ImagicUiState
-import com.tn.imagic.data.LocalImageEnhancer
 import com.tn.imagic.data.MediaExportManager
-import com.tn.imagic.data.MotionStyle
-import com.tn.imagic.data.MotionVideoExporter
+import com.tn.imagic.data.MotionPreset
 import com.tn.imagic.data.SecureKeyStore
 import com.tn.imagic.data.StudioStep
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class ImagicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -39,11 +34,12 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 destination = AppDestination.HOME,
                 sourceBitmap = null,
                 sourceLabel = "Belum ada gambar",
-                enhancedBitmap = null,
-                preferredEngine = secureKeyStore.getPreferredEngine(),
+                generatedBitmap = null,
                 hasApiKey = hasKey,
                 maskedApiKey = secureKeyStore.getMaskedGeminiApiKey(),
-                apiKeyStatus = if (hasKey) ApiKeyStatus.SAVED_UNTESTED else ApiKeyStatus.NOT_CONFIGURED
+                apiKeyStatus = if (hasKey) ApiKeyStatus.SAVED_UNTESTED else ApiKeyStatus.NOT_CONFIGURED,
+                imageModelOverride = secureKeyStore.getImageModelOverride(),
+                videoModelOverride = secureKeyStore.getVideoModelOverride()
             )
         }
         MediaExportManager.cleanupTempFiles(application.applicationContext)
@@ -86,12 +82,10 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             showMessage("Belum ada foto. Buka Scan Realistic atau Upload Galeri dulu.")
             return
         }
-        val ensured = state.enhancedBitmap ?: LocalImageEnhancer.enhance(state.sourceBitmap)
         _uiState.update {
             it.copy(
                 destination = AppDestination.STUDIO,
-                currentStep = StudioStep.MOTION,
-                enhancedBitmap = ensured
+                currentStep = StudioStep.MOTION
             )
         }
     }
@@ -119,23 +113,11 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             openCameraScan()
             return
         }
-        if (state.enhancedBitmap == null) {
-            val enhanced = LocalImageEnhancer.enhance(state.sourceBitmap)
-            _uiState.update {
-                it.copy(
-                    destination = AppDestination.STUDIO,
-                    currentStep = step,
-                    enhancedBitmap = enhanced,
-                    lastEngineUsed = AiEngineMode.LOCAL_SIMULATION
-                )
-            }
-        } else {
-            _uiState.update {
-                it.copy(
-                    destination = AppDestination.STUDIO,
-                    currentStep = step
-                )
-            }
+        _uiState.update {
+            it.copy(
+                destination = AppDestination.STUDIO,
+                currentStep = step
+            )
         }
     }
 
@@ -143,98 +125,194 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val bitmap = MediaExportManager.loadSafeBitmapFromUri(getApplication(), uri)
             if (bitmap != null) {
-                scanAndCreateRealisticImage(bitmap, "Galeri (Photo Picker)")
+                scanAndCreateHyperRealisticImage(bitmap, "Galeri (Photo Picker)")
             } else {
                 showMessage("Gagal memuat gambar dari Galeri. Pastikan format valid.")
             }
         }
     }
 
-    fun selectMotionStyle(style: MotionStyle) {
-        _uiState.update { it.copy(selectedMotionStyle = style) }
+    fun selectMotionPreset(preset: MotionPreset) {
+        _uiState.update { it.copy(selectedMotionPreset = preset) }
     }
 
-    fun scanAndCreateRealisticImage(source: Bitmap, label: String) {
+    fun updateCustomMotionPrompt(prompt: String) {
+        _uiState.update { it.copy(customMotionPrompt = prompt) }
+    }
+
+    fun retryHyperRealisticImage() {
+        val state = _uiState.value
+        val source = state.sourceBitmap ?: return
+        scanAndCreateHyperRealisticImage(source, state.sourceLabel)
+    }
+
+    fun scanAndCreateHyperRealisticImage(source: Bitmap, label: String) {
+        // Delete previous temporary generated video file when starting a new image scan
+        _uiState.value.generatedVideoFile?.let { file ->
+            if (file.exists()) file.delete()
+        }
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     sourceBitmap = source,
                     sourceLabel = label,
-                    enhancedBitmap = null,
-                    aiArtDirection = null,
-                    lastUsedImageGen = false,
-                    lastUsedFallback = false,
-                    isProcessing = true,
-                    processingMessage = "Menghasilkan image realistis..."
+                    generatedBitmap = null,
+                    generatedImageModel = null,
+                    imageError = null,
+                    generatedVideoFile = null,
+                    generatedVideoModel = null,
+                    videoError = null,
+                    aiCaption = null,
+                    isGeneratingImage = true,
+                    processingMessage = "Menghubungi Gemini AI untuk gambar hyper-realistik..."
                 )
             }
 
             val storedKey = secureKeyStore.getGeminiApiKey()
-            val preferred = _uiState.value.preferredEngine
-            var usedEngine = AiEngineMode.LOCAL_SIMULATION
-            var usedImageGen = false
-            var usedFallback = false
-            var artDirection: String? = null
-            var resultBitmap: Bitmap? = null
-
-            if (preferred == AiEngineMode.GEMINI_API) {
-                if (!storedKey.isNullOrBlank()) {
-                    _uiState.update {
-                        it.copy(processingMessage = "Gemini AI sedang membuat image realistis...")
-                    }
-                    val aiResult = geminiApiClient.generateRealisticImage(storedKey, source)
-                    aiResult.onSuccess { res ->
-                        usedEngine = AiEngineMode.GEMINI_API
-                        usedImageGen = res.usedImageGenModel
-                        resultBitmap = res.generatedBitmap
-                        artDirection = res.caption
-                    }.onFailure {
-                        usedEngine = AiEngineMode.LOCAL_SIMULATION
-                        usedFallback = true
-                    }
-                } else {
-                    usedEngine = AiEngineMode.LOCAL_SIMULATION
-                    usedFallback = true
+            if (storedKey.isNullOrBlank()) {
+                val msg = "Gemini API Key belum diatur. Buka Pengaturan lalu masukkan API key berbayar Anda."
+                _uiState.update {
+                    it.copy(
+                        isGeneratingImage = false,
+                        processingMessage = "",
+                        imageError = msg,
+                        currentStep = StudioStep.IMAGE,
+                        destination = AppDestination.STUDIO,
+                        snackbarMessage = msg
+                    )
                 }
+                return@launch
             }
 
-            val finalBitmap = resultBitmap ?: withContext(Dispatchers.Default) {
-                LocalImageEnhancer.enhance(source)
-            }
+            val result = geminiApiClient.generateHyperRealisticImage(
+                apiKey = storedKey,
+                bitmap = source,
+                modelOverride = _uiState.value.imageModelOverride,
+                discoveredImageModels = _uiState.value.discoveredImageModels,
+                onProgress = { msg ->
+                    _uiState.update { it.copy(processingMessage = msg) }
+                }
+            )
 
-            val feedback = when {
-                usedImageGen ->
-                    "Image realistis selesai dibuat oleh Gemini AI!"
-                usedEngine == AiEngineMode.GEMINI_API ->
-                    "Gemini AI aktif — penyempurnaan realistis diterapkan."
-                usedFallback && storedKey.isNullOrBlank() ->
-                    "API key belum diatur — fallback ke mode realistis lokal."
-                usedFallback ->
-                    "Gemini AI tidak terjangkau — fallback ke mode realistis lokal."
-                else ->
-                    "Image realistis dibuat di Mode Lokal (Offline)."
-            }
-
-            _uiState.update {
-                it.copy(
-                    isProcessing = false,
-                    processingMessage = "",
-                    enhancedBitmap = finalBitmap,
-                    lastEngineUsed = usedEngine,
-                    lastUsedImageGen = usedImageGen,
-                    lastUsedFallback = usedFallback,
-                    aiArtDirection = artDirection,
-                    currentStep = StudioStep.IMAGE,
-                    destination = AppDestination.STUDIO,
-                    snackbarMessage = feedback
-                )
+            result.onSuccess { imgRes ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingImage = false,
+                        processingMessage = "",
+                        generatedBitmap = imgRes.bitmap,
+                        generatedImageModel = imgRes.modelUsed,
+                        imageError = null,
+                        aiCaption = imgRes.caption,
+                        currentStep = StudioStep.IMAGE,
+                        destination = AppDestination.STUDIO,
+                        snackbarMessage = "Gambar hyper-realistik dibuat oleh ${imgRes.modelUsed}!"
+                    )
+                }
+            }.onFailure { err ->
+                val errorText = err.message ?: "Gagal membuat gambar hyper-realistik."
+                _uiState.update {
+                    it.copy(
+                        isGeneratingImage = false,
+                        processingMessage = "",
+                        generatedBitmap = null,
+                        generatedImageModel = null,
+                        imageError = errorText,
+                        currentStep = StudioStep.IMAGE,
+                        destination = AppDestination.STUDIO,
+                        snackbarMessage = errorText
+                    )
+                }
             }
         }
     }
 
-    fun selectPreferredEngine(mode: AiEngineMode) {
-        secureKeyStore.savePreferredEngine(mode)
-        _uiState.update { it.copy(preferredEngine = mode) }
+    fun generateAiMotionVideo() {
+        val state = _uiState.value
+        val startFrame = state.generatedBitmap ?: state.sourceBitmap ?: run {
+            showMessage("Belum ada gambar untuk dianimasikan.")
+            return
+        }
+        val storedKey = secureKeyStore.getGeminiApiKey()
+        if (storedKey.isNullOrBlank()) {
+            val msg = "Gemini API Key belum diatur. Buka Pengaturan untuk menggunakan Motion AI."
+            _uiState.update { it.copy(videoError = msg, snackbarMessage = msg) }
+            return
+        }
+
+        val prompt = buildString {
+            append(state.selectedMotionPreset.promptInstruction)
+            if (state.customMotionPrompt.isNotBlank()) {
+                append(" ")
+                append(state.customMotionPrompt.trim())
+            }
+        }
+
+        // Remove previous temporary MP4 if regenerating
+        state.generatedVideoFile?.let { if (it.exists()) it.delete() }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isGeneratingVideo = true,
+                    videoError = null,
+                    generatedVideoFile = null,
+                    generatedVideoModel = null,
+                    processingMessage = "Memulai render Motion AI..."
+                )
+            }
+
+            val result = geminiApiClient.generateAiMotionVideo(
+                context = getApplication(),
+                apiKey = storedKey,
+                sourceBitmap = startFrame,
+                motionPrompt = prompt,
+                modelOverride = state.videoModelOverride,
+                discoveredVideoModels = state.discoveredVideoModels,
+                onProgress = { msg ->
+                    _uiState.update { it.copy(processingMessage = msg) }
+                }
+            )
+
+            result.onSuccess { vidRes ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingVideo = false,
+                        processingMessage = "",
+                        generatedVideoFile = vidRes.videoFile,
+                        generatedVideoModel = vidRes.modelUsed,
+                        videoError = null,
+                        snackbarMessage = "Video bergerak selesai dibuat oleh ${vidRes.modelUsed}!"
+                    )
+                }
+            }.onFailure { err ->
+                val errorText = err.message ?: "Gagal membuat video bergerak AI."
+                _uiState.update {
+                    it.copy(
+                        isGeneratingVideo = false,
+                        processingMessage = "",
+                        generatedVideoFile = null,
+                        generatedVideoModel = null,
+                        videoError = errorText,
+                        snackbarMessage = errorText
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveModelOverrides(imageModel: String, videoModel: String) {
+        val img = imageModel.trim()
+        val vid = videoModel.trim()
+        secureKeyStore.saveImageModelOverride(img)
+        secureKeyStore.saveVideoModelOverride(vid)
+        _uiState.update {
+            it.copy(
+                imageModelOverride = img,
+                videoModelOverride = vid,
+                snackbarMessage = "Pengaturan model AI disimpan."
+            )
+        }
     }
 
     fun saveApiKey(rawKey: String) {
@@ -250,7 +328,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                     hasApiKey = true,
                     maskedApiKey = secureKeyStore.getMaskedGeminiApiKey(),
                     apiKeyStatus = ApiKeyStatus.SAVED_UNTESTED,
-                    connectionMessage = "API key tersimpan aman dengan Android Keystore.",
+                    connectionMessage = "API key tersimpan aman. Tekan 'Tes Koneksi Gemini' untuk deteksi model otomatis.",
                     snackbarMessage = "API key berhasil dienkripsi & disimpan."
                 )
             }
@@ -277,14 +355,16 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     isTestingConnection = true,
-                    connectionMessage = "Memeriksa koneksi HTTPS ke Gemini API..."
+                    connectionMessage = "Memeriksa koneksi HTTPS & mendeteksi model Image/Video..."
                 )
             }
-            val result = geminiApiClient.testConnection(keyToTest)
+            val result = geminiApiClient.testConnectionAndDiscoverModels(keyToTest)
             _uiState.update {
                 it.copy(
                     isTestingConnection = false,
                     apiKeyStatus = if (result.success) ApiKeyStatus.VERIFIED else ApiKeyStatus.ERROR,
+                    discoveredImageModels = result.discovered.imageModels,
+                    discoveredVideoModels = result.discovered.videoModels,
                     connectionMessage = result.message,
                     snackbarMessage = result.message
                 )
@@ -299,6 +379,8 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 hasApiKey = false,
                 maskedApiKey = "",
                 apiKeyStatus = ApiKeyStatus.NOT_CONFIGURED,
+                discoveredImageModels = emptyList(),
+                discoveredVideoModels = emptyList(),
                 connectionMessage = "API key telah dihapus dari penyimpanan terenkripsi.",
                 snackbarMessage = "API key dihapus."
             )
@@ -306,7 +388,10 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun downloadImagePng() {
-        val bitmap = _uiState.value.enhancedBitmap ?: _uiState.value.sourceBitmap ?: return
+        val bitmap = _uiState.value.generatedBitmap ?: run {
+            showMessage("Belum ada gambar hyper-realistik untuk diunduh.")
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isExportingImage = true) }
             val result = MediaExportManager.saveImagePng(getApplication(), bitmap)
@@ -322,20 +407,21 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun downloadMotionMp4() {
-        val state = _uiState.value
-        val bitmap = state.enhancedBitmap ?: state.sourceBitmap ?: return
+        val videoFile = _uiState.value.generatedVideoFile
+        if (videoFile == null || !videoFile.exists()) {
+            showMessage("Generate Motion AI terlebih dahulu sebelum mengunduh MP4.")
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isExportingVideo = true) }
-            val result = MotionVideoExporter.exportMotionMp4(
-                context = getApplication(),
-                bitmap = bitmap,
-                style = state.selectedMotionStyle
-            )
+            val result = MediaExportManager.saveVideoFile(getApplication(), videoFile)
             _uiState.update {
                 it.copy(
                     isExportingVideo = false,
+                    // Note: MediaExportManager deletes temp file after saving, clear reference only if moved
+                    generatedVideoFile = if (videoFile.exists()) videoFile else null,
                     snackbarMessage = result.getOrElse { err ->
-                        err.message ?: "Gagal mengekspor video MP4."
+                        err.message ?: "Gagal menyimpan video MP4."
                     }
                 )
             }

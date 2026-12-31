@@ -1,8 +1,8 @@
 package com.tn.imagic.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +20,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -53,7 +53,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.tn.imagic.data.AiEngineMode
 import com.tn.imagic.data.ApiKeyStatus
 import com.tn.imagic.data.ImagicUiState
 import com.tn.imagic.ui.components.ImagicLogo
@@ -62,14 +61,16 @@ import com.tn.imagic.ui.theme.ImagicColors
 @Composable
 fun SettingsScreen(
     uiState: ImagicUiState,
-    onSelectEngine: (AiEngineMode) -> Unit,
     onSaveApiKey: (String) -> Unit,
+    onSaveModelOverrides: (String, String) -> Unit,
     onTestConnection: (String) -> Unit,
     onClearApiKey: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var keyInput by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
+    var imageModelInput by remember(uiState.imageModelOverride) { mutableStateOf(uiState.imageModelOverride) }
+    var videoModelInput by remember(uiState.videoModelOverride) { mutableStateOf(uiState.videoModelOverride) }
 
     Column(
         modifier = modifier
@@ -98,58 +99,17 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "AI Engine (Gemini API)",
+                        text = "AI Engine (Gemini API Berbayar)",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = ImagicColors.TextPrimary
                     )
                     Text(
-                        text = "Default Gemini API dengan fallback otomatis ke Mode Lokal.",
+                        text = "Otomatis mendeteksi model Hyper-Realistic Image & Motion Video terbaru di akun Anda.",
                         style = MaterialTheme.typography.labelSmall,
                         color = ImagicColors.TextSecondary
                     )
                 }
             }
-
-            // Engine Mode Selector
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AiEngineMode.entries.forEach { mode ->
-                    val selected = uiState.preferredEngine == mode
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (selected) ImagicColors.CorporateDarkGreen else ImagicColors.DeepNavy.copy(alpha = 0.6f)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) ImagicColors.EmeraldLight else ImagicColors.OutlineSubtle,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectEngine(mode) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = mode.displayName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) ImagicColors.EmeraldLight else ImagicColors.TextSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = ImagicColors.EmeraldLight,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = ImagicColors.OutlineSubtle)
 
             // Stored Key Status Badge
             Row(
@@ -180,8 +140,8 @@ fun SettingsScreen(
                     text = when (uiState.apiKeyStatus) {
                         ApiKeyStatus.VERIFIED -> "AKTIF"
                         ApiKeyStatus.SAVED_UNTESTED -> "TERSIMPAN"
-                        ApiKeyStatus.ERROR -> "PERLU CEK"
-                        ApiKeyStatus.NOT_CONFIGURED -> "LOKAL"
+                        ApiKeyStatus.ERROR -> "ERROR"
+                        ApiKeyStatus.NOT_CONFIGURED -> "KOSONG"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = when (uiState.apiKeyStatus) {
@@ -193,7 +153,7 @@ fun SettingsScreen(
                 )
             }
 
-            // Yellow/Gold-bordered BYOK input field with password masking + show/hide toggle
+            // Gold-bordered BYOK input field
             OutlinedTextField(
                 value = keyInput,
                 onValueChange = { keyInput = it },
@@ -201,11 +161,7 @@ fun SettingsScreen(
                 placeholder = { Text("Masukkan API key Anda...") },
                 singleLine = true,
                 leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Key,
-                        contentDescription = null,
-                        tint = ImagicColors.GoldLight
-                    )
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = ImagicColors.GoldLight)
                 },
                 trailingIcon = {
                     IconButton(onClick = { showKey = !showKey }) {
@@ -234,7 +190,6 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Save button
             Button(
                 onClick = {
                     onSaveApiKey(keyInput)
@@ -251,19 +206,11 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .height(46.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Simpan API Key Terenkripsi",
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Simpan API Key Terenkripsi", fontWeight = FontWeight.Bold)
             }
 
-            // Test Connection & Delete Key Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -271,7 +218,7 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = { onTestConnection(keyInput) },
                     enabled = !uiState.isTestingConnection && (keyInput.isNotBlank() || uiState.hasApiKey),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ImagicColors.EmeraldLight),
+                    border = BorderStroke(1.dp, ImagicColors.EmeraldLight),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = ImagicColors.EmeraldLight,
                         containerColor = ImagicColors.CorporateDarkGreen.copy(alpha = 0.4f)
@@ -288,15 +235,11 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp)
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.NetworkCheck,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Tes Koneksi Gemini",
+                        text = "Tes & Deteksi Model",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
@@ -307,7 +250,7 @@ fun SettingsScreen(
                         onClearApiKey()
                     },
                     enabled = uiState.hasApiKey,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ImagicColors.Danger.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, ImagicColors.Danger.copy(alpha = 0.7f)),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = ImagicColors.Danger,
                         containerColor = ImagicColors.DangerContainer.copy(alpha = 0.45f)
@@ -315,11 +258,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(44.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Hapus API Key",
-                        modifier = Modifier.size(17.dp)
-                    )
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus API Key", modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Hapus",
@@ -345,7 +284,95 @@ fun SettingsScreen(
                 }
             }
 
-            // Security summary
+            HorizontalDivider(color = ImagicColors.OutlineSubtle)
+
+            // Optional Model Override section
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Tune, contentDescription = null, tint = ImagicColors.EmeraldLight, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Model Override (Opsional — kosongkan untuk Auto-Detect)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ImagicColors.TextPrimary
+                )
+            }
+
+            OutlinedTextField(
+                value = imageModelInput,
+                onValueChange = { imageModelInput = it },
+                label = { Text("Model Image (Hyper-Realistic)") },
+                placeholder = {
+                    Text(uiState.discoveredImageModels.firstOrNull() ?: "auto-detect (mis. gemini-3.1-flash-image)")
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ImagicColors.EmeraldLight,
+                    unfocusedBorderColor = ImagicColors.OutlineSubtle,
+                    focusedTextColor = ImagicColors.TextPrimary,
+                    unfocusedTextColor = ImagicColors.TextPrimary,
+                    focusedContainerColor = ImagicColors.DeepNavy,
+                    unfocusedContainerColor = ImagicColors.DeepNavy
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = videoModelInput,
+                onValueChange = { videoModelInput = it },
+                label = { Text("Model Video (Motion AI)") },
+                placeholder = {
+                    Text(uiState.discoveredVideoModels.firstOrNull() ?: "auto-detect (mis. veo-3.1-generate-preview)")
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ImagicColors.EmeraldLight,
+                    unfocusedBorderColor = ImagicColors.OutlineSubtle,
+                    focusedTextColor = ImagicColors.TextPrimary,
+                    unfocusedTextColor = ImagicColors.TextPrimary,
+                    focusedContainerColor = ImagicColors.DeepNavy,
+                    unfocusedContainerColor = ImagicColors.DeepNavy
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedButton(
+                onClick = { onSaveModelOverrides(imageModelInput, videoModelInput) },
+                border = BorderStroke(1.dp, ImagicColors.EmeraldLight),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ImagicColors.EmeraldLight),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Simpan Model Override", fontWeight = FontWeight.Bold)
+            }
+
+            if (uiState.discoveredImageModels.isNotEmpty() || uiState.discoveredVideoModels.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ImagicColors.DeepNavy.copy(alpha = 0.7f))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Model Terdeteksi di API Key Anda:",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = ImagicColors.GoldLight
+                    )
+                    Text(
+                        text = "Image: ${uiState.discoveredImageModels.take(3).joinToString(", ").ifBlank { "-" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ImagicColors.TextSecondary
+                    )
+                    Text(
+                        text = "Video: ${uiState.discoveredVideoModels.take(3).joinToString(", ").ifBlank { "-" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ImagicColors.TextSecondary
+                    )
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -403,24 +430,15 @@ fun SettingsScreen(
 
             HorizontalDivider(color = ImagicColors.OutlineSubtle)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Nama App", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
                 Text("Imagic", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Version", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
-                Text("v1.1.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
+                Text("v1.2.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Copyright", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
                 Text("Copyright © t.n 2026", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.EmeraldLight)
             }

@@ -30,12 +30,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tn.imagic.data.AiEngineMode
 import com.tn.imagic.ui.theme.ImagicColors
 
 @Composable
 fun TopHeader(
-    activeEngine: AiEngineMode,
     hasApiKey: Boolean,
     isSettingsSelected: Boolean,
     onSettingsClick: () -> Unit,
@@ -95,17 +93,16 @@ fun TopHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            val isAiLive = activeEngine == AiEngineMode.GEMINI_API && hasApiKey
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(
-                        if (isAiLive) ImagicColors.GoldContainer
-                        else ImagicColors.EmeraldContainer.copy(alpha = 0.7f)
+                        if (hasApiKey) ImagicColors.GoldContainer
+                        else ImagicColors.DangerContainer.copy(alpha = 0.7f)
                     )
                     .border(
                         width = 1.dp,
-                        color = if (isAiLive) ImagicColors.Gold else ImagicColors.Emerald.copy(alpha = 0.6f),
+                        color = if (hasApiKey) ImagicColors.Gold else ImagicColors.Danger.copy(alpha = 0.7f),
                         shape = CircleShape
                     )
                     .clickable(onClick = onSettingsClick)
@@ -115,14 +112,14 @@ fun TopHeader(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = "Status AI",
-                    tint = if (isAiLive) ImagicColors.GoldLight else ImagicColors.EmeraldLight,
+                    tint = if (hasApiKey) ImagicColors.GoldLight else ImagicColors.TextPrimary,
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (isAiLive) "Gemini" else "Lokal",
+                    text = if (hasApiKey) "AI Siap" else "No Key",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isAiLive) ImagicColors.GoldLight else ImagicColors.EmeraldLight
+                    color = if (hasApiKey) ImagicColors.GoldLight else ImagicColors.TextPrimary
                 )
             }
 

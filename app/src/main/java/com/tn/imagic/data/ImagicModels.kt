@@ -1,6 +1,7 @@
 package com.tn.imagic.data
 
 import android.graphics.Bitmap
+import java.io.File
 
 enum class StudioStep(val index: Int, val label: String) {
     SCAN(1, "1. Scan"),
@@ -15,18 +16,26 @@ enum class AppDestination {
     SETTINGS
 }
 
-enum class AiEngineMode(val displayName: String, val shortLabel: String) {
-    GEMINI_API("Gemini AI Realistis (Fallback Lokal)", "Gemini AI"),
-    LOCAL_SIMULATION("Mode Lokal / Simulasi (Offline)", "Lokal")
-}
-
-enum class MotionStyle(
+enum class MotionPreset(
     val displayName: String,
-    val subtitle: String
+    val subtitle: String,
+    val promptInstruction: String
 ) {
-    CINEMATIC_ZOOM("Cinematic Zoom", "Zoom halus ala film dokumenter"),
-    PAN_PARALLAX("Pan & Parallax", "Geser kamera dengan kedalaman 2.5D"),
-    FLOATING_PARTICLES("Floating Particles", "Kilau partikel emas melayang")
+    NATURAL_ALIVE(
+        "Gerak Alami",
+        "Subjek hidup: bernapas, berkedip, gerak natural",
+        "Animate the main subject with natural, lifelike movement such as gentle breathing, blinking, subtle head or limb motion, and realistic physics in the environment. Keep the camera steady and preserve the subject's exact appearance."
+    ),
+    ACTION_DYNAMIC(
+        "Aksi Dinamis",
+        "Gerakan aktif & ekspresif pada subjek",
+        "Bring the subject to life with expressive, smooth dynamic motion (walking, turning, waving, or reacting naturally) with realistic shadows, reflections, and natural ambient movement."
+    ),
+    CINEMATIC_SCENE(
+        "Sinematik Hidup",
+        "Subjek bergerak halus + pencahayaan & atmosfer",
+        "Create a realistic cinematic video where the subject moves naturally and subtly while light, hair/fur, foliage, steam, or atmosphere gently flow with lifelike depth of field."
+    )
 }
 
 enum class ApiKeyStatus {
@@ -36,35 +45,53 @@ enum class ApiKeyStatus {
     ERROR
 }
 
+data class DiscoveredModels(
+    val totalCount: Int = 0,
+    val imageModels: List<String> = emptyList(),
+    val videoModels: List<String> = emptyList()
+)
+
 data class GeminiTestResult(
     val success: Boolean,
     val message: String,
-    val modelCount: Int = 0
+    val discovered: DiscoveredModels = DiscoveredModels()
 )
 
-data class GeminiRealisticResult(
-    val generatedBitmap: Bitmap?,
-    val caption: String?,
-    val usedImageGenModel: Boolean
+data class GeminiImageResult(
+    val bitmap: Bitmap,
+    val modelUsed: String,
+    val caption: String?
+)
+
+data class GeminiVideoResult(
+    val videoFile: File,
+    val modelUsed: String
 )
 
 data class ImagicUiState(
     val destination: AppDestination = AppDestination.HOME,
     val currentStep: StudioStep = StudioStep.SCAN,
-    val selectedMotionStyle: MotionStyle = MotionStyle.CINEMATIC_ZOOM,
+    val selectedMotionPreset: MotionPreset = MotionPreset.NATURAL_ALIVE,
+    val customMotionPrompt: String = "",
     val sourceBitmap: Bitmap? = null,
     val sourceLabel: String = "Belum ada gambar",
-    val enhancedBitmap: Bitmap? = null,
-    val isProcessing: Boolean = false,
+    val generatedBitmap: Bitmap? = null,
+    val generatedImageModel: String? = null,
+    val imageError: String? = null,
+    val generatedVideoFile: File? = null,
+    val generatedVideoModel: String? = null,
+    val isGeneratingImage: Boolean = false,
+    val isGeneratingVideo: Boolean = false,
     val processingMessage: String = "",
-    val lastEngineUsed: AiEngineMode = AiEngineMode.LOCAL_SIMULATION,
-    val lastUsedImageGen: Boolean = false,
-    val lastUsedFallback: Boolean = false,
-    val aiArtDirection: String? = null,
-    val preferredEngine: AiEngineMode = AiEngineMode.GEMINI_API,
+    val videoError: String? = null,
+    val aiCaption: String? = null,
     val hasApiKey: Boolean = false,
     val maskedApiKey: String = "",
     val apiKeyStatus: ApiKeyStatus = ApiKeyStatus.NOT_CONFIGURED,
+    val imageModelOverride: String = "",
+    val videoModelOverride: String = "",
+    val discoveredImageModels: List<String> = emptyList(),
+    val discoveredVideoModels: List<String> = emptyList(),
     val isTestingConnection: Boolean = false,
     val connectionMessage: String? = null,
     val isExportingImage: Boolean = false,

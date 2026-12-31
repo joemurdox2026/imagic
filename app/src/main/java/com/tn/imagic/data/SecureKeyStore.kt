@@ -6,8 +6,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /**
- * Stores the user's Gemini API key securely using Android Keystore +
- * EncryptedSharedPreferences (AES256_SIV for keys, AES256_GCM for values).
+ * Stores the user's Gemini API key and optional model overrides securely using
+ * Android Keystore + EncryptedSharedPreferences (AES256_SIV for keys, AES256_GCM for values).
  *
  * Security guarantees:
  * - Never logs the API key.
@@ -67,20 +67,26 @@ class SecureKeyStore(context: Context) {
             .commit()
     }
 
-    fun savePreferredEngine(mode: AiEngineMode) {
-        prefs?.edit()?.putString(KEY_ENGINE_MODE, mode.name)?.apply()
+    fun saveImageModelOverride(model: String) {
+        prefs?.edit()?.putString(KEY_IMAGE_MODEL_OVERRIDE, model.trim())?.apply()
     }
 
-    fun getPreferredEngine(): AiEngineMode {
-        val stored = prefs?.getString(KEY_ENGINE_MODE, null)
-        return stored?.let {
-            runCatching { AiEngineMode.valueOf(it) }.getOrNull()
-        } ?: AiEngineMode.GEMINI_API
+    fun getImageModelOverride(): String {
+        return prefs?.getString(KEY_IMAGE_MODEL_OVERRIDE, "").orEmpty()
+    }
+
+    fun saveVideoModelOverride(model: String) {
+        prefs?.edit()?.putString(KEY_VIDEO_MODEL_OVERRIDE, model.trim())?.apply()
+    }
+
+    fun getVideoModelOverride(): String {
+        return prefs?.getString(KEY_VIDEO_MODEL_OVERRIDE, "").orEmpty()
     }
 
     companion object {
         const val PREFS_FILE_NAME = "imagic_secure_prefs"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
-        private const val KEY_ENGINE_MODE = "preferred_ai_engine"
+        private const val KEY_IMAGE_MODEL_OVERRIDE = "image_model_override"
+        private const val KEY_VIDEO_MODEL_OVERRIDE = "video_model_override"
     }
 }
