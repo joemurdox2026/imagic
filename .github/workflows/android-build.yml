@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   secret-scan:
@@ -49,6 +49,9 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon
 
+      - name: Prepare imagic.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/imagic.apk
+
       - name: Upload app-debug.apk artifact
         uses: actions/upload-artifact@v4
         with:
@@ -56,3 +59,31 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release v1.0.0 with imagic.apk
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat <<'EOF' > /tmp/release_notes.md
+          Rilis perdana **Imagic — Image & Motion** (v1.0.0).
+
+          ### Fitur Utama
+          - Alur 3 langkah interaktif: **1. Scan** (CameraX, Photo Picker, 3 preset sketsa), **2. Image** (Before/After Slider + ekspor PNG), dan **3. Motion** (Short Movie Studio + ekspor MP4).
+          - Integrasi **Gemini API (BYOK)** terenkripsi dengan **Android Keystore + EncryptedSharedPreferences** (`AES256_SIV` / `AES256_GCM`) dan fallback otomatis ke Mode Lokal / Simulasi (Offline).
+          - Hardening keamanan: izin minimal (`CAMERA` & `INTERNET`), HTTPS-only (`generativelanguage.googleapis.com`), `allowBackup=false`, ProGuard/R8 release config, serta lolos **Gitleaks Secret Scan** dan **Android Lint**.
+
+          ### Cara Instal
+          Unduh langsung file `imagic.apk` di bagian **Assets**, lalu buka dan instal di perangkat Android Anda (Android 8.0+ / API 26+).
+
+          *Copyright © t.n 2026*
+          EOF
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 app/build/outputs/apk/debug/imagic.apk --clobber
+            gh release edit v1.0.0 --notes-file /tmp/release_notes.md
+          else
+            gh release create v1.0.0 app/build/outputs/apk/debug/imagic.apk \
+              --title "Imagic v1.0.0" \
+              --notes-file /tmp/release_notes.md \
+              --latest
+          fi
