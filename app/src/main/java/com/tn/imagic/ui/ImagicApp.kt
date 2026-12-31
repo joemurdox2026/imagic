@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -35,6 +36,7 @@ import com.tn.imagic.data.StudioStep
 import com.tn.imagic.ui.components.AboutBottomSheet
 import com.tn.imagic.ui.components.StepPillIndicator
 import com.tn.imagic.ui.components.TopHeader
+import com.tn.imagic.ui.screens.HomeScreen
 import com.tn.imagic.ui.screens.ImageResultScreen
 import com.tn.imagic.ui.screens.MotionStudioScreen
 import com.tn.imagic.ui.screens.ScanScreen
@@ -55,13 +57,65 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
         }
     }
 
+    // Full-screen whouare-style camera scanner (no bottom nav or top chrome obscuring camera)
+    if (uiState.destination == AppDestination.CAMERA_SCAN) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            ScanScreen(
+                hasApiKey = uiState.hasApiKey,
+                isProcessing = uiState.isProcessing,
+                processingMessage = uiState.processingMessage,
+                onCapturedAndGenerate = viewModel::scanAndCreateRealisticImage,
+                onPickGalleryUri = viewModel::loadImageFromGalleryUriAndGenerate,
+                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                onBackToHome = viewModel::openHome,
+                onError = viewModel::showMessage
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 110.dp)
+            )
+        }
+        return
+    }
+
+    // Home Dashboard mirrors whouare's clean HomeScreen (its own header + grid)
+    if (uiState.destination == AppDestination.HOME) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            HomeScreen(
+                hasApiKey = uiState.hasApiKey,
+                hasActiveImage = uiState.sourceBitmap != null,
+                onOpenCameraScan = viewModel::openCameraScan,
+                onPickGalleryUri = viewModel::loadImageFromGalleryUriAndGenerate,
+                onOpenImageStudio = viewModel::openImageStudio,
+                onOpenMotionStudio = viewModel::openMotionStudio,
+                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                onOpenAbout = { viewModel.toggleAboutSheet(true) }
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+            )
+        }
+        if (uiState.showAboutSheet) {
+            AboutBottomSheet(onDismiss = { viewModel.toggleAboutSheet(false) })
+        }
+        return
+    }
+
+    // Studio (Image / Motion) & Settings screens
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        ImagicColors.CorporateDarkGreen.copy(alpha = 0.4f),
+                        ImagicColors.CorporateDarkGreen.copy(alpha = 0.45f),
                         ImagicColors.DeepNavy,
                         ImagicColors.NavyBlue
                     )
@@ -86,8 +140,18 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                     modifier = Modifier.navigationBarsPadding()
                 ) {
                     NavigationBarItem(
+                        selected = false,
+                        onClick = viewModel::openHome,
+                        icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
+                        label = { Text("Home") },
+                        colors = NavigationBarItemDefaults.colors(
+                            unselectedIconColor = ImagicColors.TextMuted,
+                            unselectedTextColor = ImagicColors.TextMuted
+                        )
+                    )
+                    NavigationBarItem(
                         selected = uiState.destination == AppDestination.STUDIO,
-                        onClick = { viewModel.selectDestination(AppDestination.STUDIO) },
+                        onClick = viewModel::openImageStudio,
                         icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Studio") },
                         label = { Text("Studio") },
                         colors = NavigationBarItemDefaults.colors(
@@ -136,18 +200,7 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                     )
 
                     when (uiState.currentStep) {
-                        StudioStep.SCAN -> ScanScreen(
-                            uiState = uiState,
-                            onImageCapturedOrPicked = viewModel::setCapturedOrPickedBitmap,
-                            onClearImage = viewModel::clearSourceBitmap,
-                            onPickGalleryUri = viewModel::loadImageFromGalleryUri,
-                            onScanAndEnhance = { overrideBmp, overrideLabel ->
-                                viewModel.scanAndCreateImage(overrideBmp, overrideLabel)
-                            },
-                            onError = viewModel::showMessage,
-                            modifier = Modifier.weight(1f)
-                        )
-
+                        StudioStep.SCAN -> Unit
                         StudioStep.IMAGE -> ImageResultScreen(
                             uiState = uiState,
                             onMotionStyleSelected = viewModel::selectMotionStyle,

@@ -94,12 +94,11 @@ fun ImageResultScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = if (uiState.lastEngineUsed == AiEngineMode.GEMINI_API) {
-                            "Diproses dengan Gemini API"
-                        } else if (uiState.lastUsedFallback) {
-                            "Fallback: Mode Lokal / Simulasi (Offline)"
-                        } else {
-                            "Mode Lokal / Simulasi (Offline)"
+                        text = when {
+                            uiState.lastUsedImageGen -> "Mode Realistis • Dibuat oleh Gemini AI"
+                            uiState.lastEngineUsed == AiEngineMode.GEMINI_API -> "Mode Realistis • Dipandu Gemini AI"
+                            uiState.lastUsedFallback -> "Fallback: Mode Realistis Lokal (Offline)"
+                            else -> "Mode Realistis Lokal (Offline)"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = ImagicColors.TextPrimary,

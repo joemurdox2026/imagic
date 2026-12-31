@@ -1,6 +1,7 @@
 package com.tn.imagic.data
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,20 +18,23 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
- * HTTPS-only Gemini API client.
+ * HTTPS-only Gemini API client supporting:
+ * 1. Connection verification (`GET /v1beta/models`)
+ * 2. Photorealistic image-to-image generation (`generateContent` with IMAGE modality)
+ * 3. Multimodal art-direction fallback (`gemini-2.0-flash`)
  *
  * Security measures:
  * - Connects exclusively to https://generativelanguage.googleapis.com
  * - Passes API key via official `x-goog-api-key` HTTP header (never query params)
  * - Uses strict timeouts
- * - Validates and downsizes uploaded images before encoding
+ * - Validates and downsizes uploaded images before encoding (max 4 MB)
  * - Sanitizes every error message so the API key can never leak to UI or logs
  */
 class GeminiApiClient {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .followRedirects(false)
@@ -104,14 +108,13 @@ class GeminiApiClient {
     }
 
     /**
-     * Analyzes the input sketch/photo via Gemini multimodal endpoint to produce
-     * an artistic enhancement direction. Returns null on any error so caller
-     * falls back cleanly to Local/Simulation mode.
+     * Generates a photorealistic image from the scanned sketch/photo using Gemini image generation.
+     * Falls back cleanly to a short art-direction text response if the key does not have image-gen access.
      */
-    suspend fun generateArtDirection(
+    suspend fun generateRealisticImage(
         apiKey: String,
         bitmap: Bitmap
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<GeminiRealisticResult> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("API key kosong"))
@@ -122,9 +125,127 @@ class GeminiApiClient {
 
         val base64Image = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
 
+        // 1. Try Gemini image-to-image photorealistic generation
+        val realisticPrompt = """
+            Transform this scanned sketch or photo into an ultra-realistic, high-resolution,
+            studio-lit photograph with natural textures, realistic lighting, crisp details,
+            and subtle cinematic depth of field. Preserve the exact main subject and composition.
+        """.trimIndent()
+
+        val imageGenPayload = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray()
+                            .put(JSONObject().put("text", realisticPrompt))
+                            .put(
+                                JSONObject().put(
+                                    "inline_data",
+                                    JSONObject()
+                                        .put("mime_type", "image/jpeg")
+                                        .put("data", base64Image)
+                                )
+                            )
+                    )
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject().put(
+                    "responseModalities",
+                    JSONArray().put("TEXT").put("IMAGE")
+                )
+            )
+        }
+
+        for (endpoint in IMAGE_GEN_ENDPOINTS) {
+            val imageGenAttempt = executeImageGenRequest(cleanKey, endpoint, imageGenPayload)
+            if (imageGenAttempt != null && imageGenAttempt.generatedBitmap != null) {
+                return@withContext Result.success(imageGenAttempt)
+            }
+        }
+
+        // 2. Graceful fallback: request cinematic art direction from Gemini text/vision model
+        val directionResult = generateArtDirection(cleanKey, base64Image)
+        directionResult.map { direction ->
+            GeminiRealisticResult(
+                generatedBitmap = null,
+                caption = direction,
+                usedImageGenModel = false
+            )
+        }
+    }
+
+    private fun executeImageGenRequest(
+        cleanKey: String,
+        endpoint: String,
+        payload: JSONObject
+    ): GeminiRealisticResult? {
+        val request = Request.Builder()
+            .url(endpoint)
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .header(API_KEY_HEADER, cleanKey)
+            .header("Content-Type", "application/json")
+            .build()
+
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val rawBody = response.body?.string().orEmpty()
+                parseImageGenResponse(rawBody, cleanKey)
+            }
+        }.getOrNull()
+    }
+
+    private fun parseImageGenResponse(jsonBody: String, apiKey: String): GeminiRealisticResult? {
+        return runCatching {
+            val root = JSONObject(jsonBody)
+            val candidates = root.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
+            val parts = candidates.getJSONObject(0)
+                .optJSONObject("content")
+                ?.optJSONArray("parts") ?: return null
+
+            var generatedBitmap: Bitmap? = null
+            var caption: String? = null
+
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                val inlineData = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data")
+                if (inlineData != null && generatedBitmap == null) {
+                    val data = inlineData.optString("data")
+                    if (data.isNotBlank()) {
+                        val bytes = Base64.decode(data, Base64.DEFAULT)
+                        generatedBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
+                }
+                val text = part.optString("text").trim()
+                if (text.isNotBlank() && caption == null) {
+                    caption = sanitizeText(text, apiKey)
+                }
+            }
+
+            if (generatedBitmap != null) {
+                GeminiRealisticResult(
+                    generatedBitmap = generatedBitmap,
+                    caption = caption ?: "Gambar realistis dibuat oleh Gemini AI.",
+                    usedImageGenModel = true
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun generateArtDirection(
+        cleanKey: String,
+        base64Image: String
+    ): Result<String> {
         val promptText = """
             Analisis sketsa atau foto ini secara singkat dalam 1 kalimat Bahasa Indonesia
-            untuk arah penyempurnaan visual bergaya studio sinematik (pencahayaan, warna, kontras).
+            untuk arah penyempurnaan visual bergaya realistis studio (pencahayaan, tekstur, warna).
             Jawab hanya 1 kalimat padat tanpa markdown.
         """.trimIndent()
 
@@ -155,15 +276,14 @@ class GeminiApiClient {
             )
         }
 
-        val requestBody = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
         val request = Request.Builder()
             .url(GENERATE_CONTENT_ENDPOINT)
-            .post(requestBody)
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .header(API_KEY_HEADER, cleanKey)
             .header("Content-Type", "application/json")
             .build()
 
-        try {
+        return try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val sanitized = when (response.code) {
@@ -171,11 +291,11 @@ class GeminiApiClient {
                         429 -> "Kuota Gemini API habis"
                         else -> "HTTP ${response.code}"
                     }
-                    return@withContext Result.failure(IOException(sanitized))
+                    return Result.failure(IOException(sanitized))
                 }
                 val rawBody = response.body?.string().orEmpty()
                 val text = extractGeneratedText(rawBody)
-                    ?: "Pencahayaan emerald-emas sinematik dengan kontras tajam dan detail hangat."
+                    ?: "Pencahayaan realistis studio dengan kontras tajam dan detail alami."
                 Result.success(sanitizeText(text, cleanKey))
             }
         } catch (_: UnknownHostException) {
@@ -240,6 +360,10 @@ class GeminiApiClient {
         private const val API_KEY_HEADER = "x-goog-api-key"
         private const val MODELS_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models"
+        private val IMAGE_GEN_ENDPOINTS = listOf(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent"
+        )
         private const val GENERATE_CONTENT_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
         private const val MAX_UPLOAD_DIMENSION = 1024

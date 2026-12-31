@@ -9,12 +9,14 @@ enum class StudioStep(val index: Int, val label: String) {
 }
 
 enum class AppDestination {
+    HOME,
+    CAMERA_SCAN,
     STUDIO,
     SETTINGS
 }
 
 enum class AiEngineMode(val displayName: String, val shortLabel: String) {
-    GEMINI_API("Gemini API (Otomatis Fallback Lokal)", "Gemini API"),
+    GEMINI_API("Gemini AI Realistis (Fallback Lokal)", "Gemini AI"),
     LOCAL_SIMULATION("Mode Lokal / Simulasi (Offline)", "Lokal")
 }
 
@@ -40,8 +42,14 @@ data class GeminiTestResult(
     val modelCount: Int = 0
 )
 
+data class GeminiRealisticResult(
+    val generatedBitmap: Bitmap?,
+    val caption: String?,
+    val usedImageGenModel: Boolean
+)
+
 data class ImagicUiState(
-    val destination: AppDestination = AppDestination.STUDIO,
+    val destination: AppDestination = AppDestination.HOME,
     val currentStep: StudioStep = StudioStep.SCAN,
     val selectedMotionStyle: MotionStyle = MotionStyle.CINEMATIC_ZOOM,
     val sourceBitmap: Bitmap? = null,
@@ -50,6 +58,7 @@ data class ImagicUiState(
     val isProcessing: Boolean = false,
     val processingMessage: String = "",
     val lastEngineUsed: AiEngineMode = AiEngineMode.LOCAL_SIMULATION,
+    val lastUsedImageGen: Boolean = false,
     val lastUsedFallback: Boolean = false,
     val aiArtDirection: String? = null,
     val preferredEngine: AiEngineMode = AiEngineMode.GEMINI_API,

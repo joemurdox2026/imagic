@@ -36,6 +36,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         val hasKey = secureKeyStore.hasGeminiApiKey()
         _uiState.update {
             it.copy(
+                destination = AppDestination.HOME,
                 sourceBitmap = null,
                 sourceLabel = "Belum ada gambar",
                 enhancedBitmap = null,
@@ -52,6 +53,49 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(destination = destination) }
     }
 
+    fun openHome() {
+        _uiState.update { it.copy(destination = AppDestination.HOME) }
+    }
+
+    fun openCameraScan() {
+        _uiState.update {
+            it.copy(
+                destination = AppDestination.CAMERA_SCAN,
+                currentStep = StudioStep.SCAN
+            )
+        }
+    }
+
+    fun openImageStudio() {
+        val state = _uiState.value
+        if (state.sourceBitmap == null) {
+            showMessage("Belum ada foto. Buka Scan Realistic atau Upload Galeri dulu.")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                destination = AppDestination.STUDIO,
+                currentStep = StudioStep.IMAGE
+            )
+        }
+    }
+
+    fun openMotionStudio() {
+        val state = _uiState.value
+        if (state.sourceBitmap == null) {
+            showMessage("Belum ada foto. Buka Scan Realistic atau Upload Galeri dulu.")
+            return
+        }
+        val ensured = state.enhancedBitmap ?: LocalImageEnhancer.enhance(state.sourceBitmap)
+        _uiState.update {
+            it.copy(
+                destination = AppDestination.STUDIO,
+                currentStep = StudioStep.MOTION,
+                enhancedBitmap = ensured
+            )
+        }
+    }
+
     fun toggleAboutSheet(show: Boolean) {
         _uiState.update { it.copy(showAboutSheet = show) }
     }
@@ -65,12 +109,17 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectStep(step: StudioStep) {
-        val state = _uiState.value
-        if (step != StudioStep.SCAN && state.sourceBitmap == null) {
-            showMessage("Ambil foto lewat Kamera atau Upload dari Galeri terlebih dahulu.")
+        if (step == StudioStep.SCAN) {
+            openCameraScan()
             return
         }
-        if (step != StudioStep.SCAN && state.enhancedBitmap == null && state.sourceBitmap != null) {
+        val state = _uiState.value
+        if (state.sourceBitmap == null) {
+            showMessage("Ambil foto lewat Kamera atau Upload dari Galeri terlebih dahulu.")
+            openCameraScan()
+            return
+        }
+        if (state.enhancedBitmap == null) {
             val enhanced = LocalImageEnhancer.enhance(state.sourceBitmap)
             _uiState.update {
                 it.copy(
@@ -90,35 +139,11 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setCapturedOrPickedBitmap(bitmap: Bitmap, label: String) {
-        _uiState.update {
-            it.copy(
-                sourceBitmap = bitmap,
-                sourceLabel = label,
-                enhancedBitmap = null,
-                aiArtDirection = null,
-                lastUsedFallback = false
-            )
-        }
-    }
-
-    fun clearSourceBitmap() {
-        _uiState.update {
-            it.copy(
-                sourceBitmap = null,
-                sourceLabel = "Belum ada gambar",
-                enhancedBitmap = null,
-                aiArtDirection = null,
-                lastUsedFallback = false
-            )
-        }
-    }
-
-    fun loadImageFromGalleryUri(uri: Uri) {
+    fun loadImageFromGalleryUriAndGenerate(uri: Uri) {
         viewModelScope.launch {
             val bitmap = MediaExportManager.loadSafeBitmapFromUri(getApplication(), uri)
             if (bitmap != null) {
-                setCapturedOrPickedBitmap(bitmap, "Galeri (Photo Picker)")
+                scanAndCreateRealisticImage(bitmap, "Galeri (Photo Picker)")
             } else {
                 showMessage("Gagal memuat gambar dari Galeri. Pastikan format valid.")
             }
@@ -129,45 +154,40 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedMotionStyle = style) }
     }
 
-    fun scanAndCreateImage(overrideSource: Bitmap? = null, overrideLabel: String? = null) {
-        val state = _uiState.value
-        val source = overrideSource ?: state.sourceBitmap ?: run {
-            showMessage("Ambil foto atau Upload dari Galeri terlebih dahulu.")
-            return
-        }
-
-        if (overrideSource != null) {
-            _uiState.update {
-                it.copy(
-                    sourceBitmap = overrideSource,
-                    sourceLabel = overrideLabel ?: "Tangkapan Kamera",
-                    enhancedBitmap = null,
-                    aiArtDirection = null,
-                    lastUsedFallback = false
-                )
-            }
-        }
-
+    fun scanAndCreateRealisticImage(source: Bitmap, label: String) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
+                    sourceBitmap = source,
+                    sourceLabel = label,
+                    enhancedBitmap = null,
+                    aiArtDirection = null,
+                    lastUsedImageGen = false,
+                    lastUsedFallback = false,
                     isProcessing = true,
-                    processingMessage = "Menyempurnakan gambar..."
+                    processingMessage = "Menghasilkan image realistis..."
                 )
             }
 
             val storedKey = secureKeyStore.getGeminiApiKey()
+            val preferred = _uiState.value.preferredEngine
             var usedEngine = AiEngineMode.LOCAL_SIMULATION
+            var usedImageGen = false
             var usedFallback = false
             var artDirection: String? = null
+            var resultBitmap: Bitmap? = null
 
-            if (state.preferredEngine == AiEngineMode.GEMINI_API) {
+            if (preferred == AiEngineMode.GEMINI_API) {
                 if (!storedKey.isNullOrBlank()) {
-                    _uiState.update { it.copy(processingMessage = "Menghubungi Gemini API...") }
-                    val geminiResult = geminiApiClient.generateArtDirection(storedKey, source)
-                    geminiResult.onSuccess { direction ->
+                    _uiState.update {
+                        it.copy(processingMessage = "Gemini AI sedang membuat image realistis...")
+                    }
+                    val aiResult = geminiApiClient.generateRealisticImage(storedKey, source)
+                    aiResult.onSuccess { res ->
                         usedEngine = AiEngineMode.GEMINI_API
-                        artDirection = direction
+                        usedImageGen = res.usedImageGenModel
+                        resultBitmap = res.generatedBitmap
+                        artDirection = res.caption
                     }.onFailure {
                         usedEngine = AiEngineMode.LOCAL_SIMULATION
                         usedFallback = true
@@ -178,27 +198,30 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            val enhanced = withContext(Dispatchers.Default) {
+            val finalBitmap = resultBitmap ?: withContext(Dispatchers.Default) {
                 LocalImageEnhancer.enhance(source)
             }
 
             val feedback = when {
+                usedImageGen ->
+                    "Image realistis selesai dibuat oleh Gemini AI!"
                 usedEngine == AiEngineMode.GEMINI_API ->
-                    "Image selesai disempurnakan dengan Gemini API."
+                    "Gemini AI aktif — penyempurnaan realistis diterapkan."
                 usedFallback && storedKey.isNullOrBlank() ->
-                    "API key belum diatur — otomatis menggunakan Mode Lokal."
+                    "API key belum diatur — fallback ke mode realistis lokal."
                 usedFallback ->
-                    "Gemini API tidak terjangkau — fallback ke Mode Lokal."
+                    "Gemini AI tidak terjangkau — fallback ke mode realistis lokal."
                 else ->
-                    "Image selesai dibuat di Mode Lokal / Simulasi."
+                    "Image realistis dibuat di Mode Lokal (Offline)."
             }
 
             _uiState.update {
                 it.copy(
                     isProcessing = false,
                     processingMessage = "",
-                    enhancedBitmap = enhanced,
+                    enhancedBitmap = finalBitmap,
                     lastEngineUsed = usedEngine,
+                    lastUsedImageGen = usedImageGen,
                     lastUsedFallback = usedFallback,
                     aiArtDirection = artDirection,
                     currentStep = StudioStep.IMAGE,
@@ -320,12 +343,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restartScan() {
-        _uiState.update {
-            it.copy(
-                destination = AppDestination.STUDIO,
-                currentStep = StudioStep.SCAN
-            )
-        }
+        openCameraScan()
     }
 
     override fun onCleared() {

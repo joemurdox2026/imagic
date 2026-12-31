@@ -60,30 +60,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release v1.0.1 with imagic.apk
+      - name: Publish GitHub Release v1.1.0 with imagic.apk
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > /tmp/release_notes.md
-          Pembaruan **Imagic — Image & Motion** (**v1.0.1**).
+          Pembaruan besar **Imagic — Image & Motion** (**v1.1.0**).
 
-          ### Perbaikan di v1.0.1
-          - **Kamera aktif otomatis & bebas layar hitam**: CameraX `PreviewView` kini memakai mode `COMPATIBLE` (`TextureView`) tanpa `Crossfade`, ditambah tombol ganti kamera depan/belakang dan rotasi EXIF otomatis.
-          - **Tombol "Scan & Buat Image" diperbaiki**: Kini langsung menjepret dari kamera live dan lanjut ke tahap **Image** saat kamera aktif (serta otomatis membuka/meminta izin kamera bila belum ada gambar).
-          - **Semua gambar default & preset simulasi dihapus**: Aplikasi dimulai bersih tanpa gambar bawaan — hanya menggunakan foto asli dari Kamera atau Android Photo Picker.
+          ### Perubahan Utama di v1.1.0
+          - **Home Dashboard baru (terinspirasi UI/UX `whouare`)**: Grid kartu menu rapi (*Scan Realistic*, *Upload Galeri*, *Image Studio*, *Motion Studio*), header dengan ikon *About* & *Settings* (indikator status API key), tetap memakai palet elegan **Imagic** (*Corporate Dark Green*, *Navy*, *Emerald*, & *Gold*).
+          - **Kamera Scan Full-Screen ala `whouare`**: Live preview `CameraX` (`TextureView` `COMPATIBLE` mode) tanpa `Crossfade`, frame reticle & garis scan animasi, tombol *Back*, *Settings*, *Flash/Torch*, *Switch Camera*, *Upload Galeri*, dan tombol Shutter emas.
+          - **Mode Realistis AI (Gemini Image-to-Image)**: Mengubah hasil scan/foto menjadi gambar bergaya realistis melalui Gemini API (`x-goog-api-key` terenkripsi) dengan fallback otomatis ke *Mode Realistis Lokal (Offline)* jika key kosong/offline/kuota habis.
+          - **Bersih tanpa gambar default**: Semua template preset lama (*Kopi, Mobil, Kucing*) sudah dihapus sepenuhnya.
 
           ### Cara Instal
           Unduh langsung file `imagic.apk` di bagian **Assets**, lalu instal/perbarui di perangkat Android Anda (Android 8.0+ / API 26+).
 
           *Copyright © t.n 2026*
           EOF
-          if gh release view v1.0.1 >/dev/null 2>&1; then
-            gh release upload v1.0.1 app/build/outputs/apk/debug/imagic.apk --clobber
-            gh release edit v1.0.1 --notes-file /tmp/release_notes.md
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 app/build/outputs/apk/debug/imagic.apk --clobber
+            gh release edit v1.1.0 --notes-file /tmp/release_notes.md
           else
-            gh release create v1.0.1 app/build/outputs/apk/debug/imagic.apk \
-              --title "Imagic v1.0.1" \
+            gh release create v1.1.0 app/build/outputs/apk/debug/imagic.apk \
+              --title "Imagic v1.1.0" \
               --notes-file /tmp/release_notes.md \
               --latest
           fi
