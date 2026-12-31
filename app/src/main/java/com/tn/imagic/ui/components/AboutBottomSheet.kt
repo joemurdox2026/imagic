@@ -86,7 +86,7 @@ fun AboutBottomSheet(onDismiss: () -> Unit) {
             ) {
                 AboutInfoRow(label = "Nama App", value = "Imagic")
                 HorizontalDivider(color = ImagicColors.OutlineSubtle)
-                AboutInfoRow(label = "Version", value = "v1.0.0")
+                AboutInfoRow(label = "Version", value = "v1.0.1")
                 HorizontalDivider(color = ImagicColors.OutlineSubtle)
                 AboutInfoRow(label = "Copyright", value = "Copyright © t.n 2026")
             }

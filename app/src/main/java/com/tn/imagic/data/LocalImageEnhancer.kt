@@ -12,18 +12,11 @@ import android.graphics.Shader
 
 /**
  * Applies cinematic studio enhancement locally (Offline / Simulation mode
- * or when Gemini API returns art direction or falls back).
+ * or alongside Gemini API art direction).
  */
 object LocalImageEnhancer {
 
-    fun enhance(source: Bitmap, presetIfUsed: SketchPreset? = null): Bitmap {
-        // For built-in sketch presets, produce the rich studio illustration directly.
-        if (presetIfUsed != null) {
-            val base = SampleSketchGenerator.createEnhancedPreset(presetIfUsed)
-            return applyCinematicPolish(base)
-        }
-
-        // For camera captures or gallery uploads, apply studio color grading & emerald-gold lighting.
+    fun enhance(source: Bitmap): Bitmap {
         val targetW = source.width.coerceAtMost(1280)
         val ratio = targetW.toFloat() / source.width.coerceAtLeast(1).toFloat()
         val targetH = (source.height * ratio).toInt().coerceAtLeast(1)
@@ -73,8 +66,8 @@ object LocalImageEnhancer {
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, w, h,
-                Color.argb(30, 16, 185, 129),
-                Color.argb(34, 245, 158, 11),
+                Color.argb(28, 16, 185, 129),
+                Color.argb(32, 245, 158, 11),
                 Shader.TileMode.CLAMP
             )
         }
@@ -84,7 +77,7 @@ object LocalImageEnhancer {
         val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 w / 2f, h / 2f, maxOf(w, h) * 0.68f,
-                intArrayOf(Color.TRANSPARENT, Color.argb(95, 7, 22, 40)),
+                intArrayOf(Color.TRANSPARENT, Color.argb(90, 7, 22, 40)),
                 floatArrayOf(0.62f, 1f),
                 Shader.TileMode.CLAMP
             )

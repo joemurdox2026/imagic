@@ -14,9 +14,7 @@ import com.tn.imagic.data.LocalImageEnhancer
 import com.tn.imagic.data.MediaExportManager
 import com.tn.imagic.data.MotionStyle
 import com.tn.imagic.data.MotionVideoExporter
-import com.tn.imagic.data.SampleSketchGenerator
 import com.tn.imagic.data.SecureKeyStore
-import com.tn.imagic.data.SketchPreset
 import com.tn.imagic.data.StudioStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,14 +33,12 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<ImagicUiState> = _uiState.asStateFlow()
 
     init {
-        val defaultPreset = SketchPreset.COFFEE
-        val initialSketch = SampleSketchGenerator.createSketch(defaultPreset)
         val hasKey = secureKeyStore.hasGeminiApiKey()
         _uiState.update {
             it.copy(
-                selectedPreset = defaultPreset,
-                sourceBitmap = initialSketch,
-                sourceLabel = "Preset: ${defaultPreset.title}",
+                sourceBitmap = null,
+                sourceLabel = "Belum ada gambar",
+                enhancedBitmap = null,
                 preferredEngine = secureKeyStore.getPreferredEngine(),
                 hasApiKey = hasKey,
                 maskedApiKey = secureKeyStore.getMaskedGeminiApiKey(),
@@ -70,10 +66,12 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectStep(step: StudioStep) {
         val state = _uiState.value
+        if (step != StudioStep.SCAN && state.sourceBitmap == null) {
+            showMessage("Ambil foto lewat Kamera atau Upload dari Galeri terlebih dahulu.")
+            return
+        }
         if (step != StudioStep.SCAN && state.enhancedBitmap == null && state.sourceBitmap != null) {
-            // Quickly prepare enhanced preview if user jumps directly via top pill
-            val presetUsed = if (state.sourceLabel.startsWith("Preset:")) state.selectedPreset else null
-            val enhanced = LocalImageEnhancer.enhance(state.sourceBitmap, presetUsed)
+            val enhanced = LocalImageEnhancer.enhance(state.sourceBitmap)
             _uiState.update {
                 it.copy(
                     destination = AppDestination.STUDIO,
@@ -92,13 +90,11 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun selectPreset(preset: SketchPreset) {
-        val sketch = SampleSketchGenerator.createSketch(preset)
+    fun setCapturedOrPickedBitmap(bitmap: Bitmap, label: String) {
         _uiState.update {
             it.copy(
-                selectedPreset = preset,
-                sourceBitmap = sketch,
-                sourceLabel = "Preset: ${preset.title}",
+                sourceBitmap = bitmap,
+                sourceLabel = label,
                 enhancedBitmap = null,
                 aiArtDirection = null,
                 lastUsedFallback = false
@@ -106,11 +102,11 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setCapturedOrPickedBitmap(bitmap: Bitmap, label: String) {
+    fun clearSourceBitmap() {
         _uiState.update {
             it.copy(
-                sourceBitmap = bitmap,
-                sourceLabel = label,
+                sourceBitmap = null,
+                sourceLabel = "Belum ada gambar",
                 enhancedBitmap = null,
                 aiArtDirection = null,
                 lastUsedFallback = false
@@ -133,10 +129,24 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedMotionStyle = style) }
     }
 
-    fun scanAndCreateImage() {
+    fun scanAndCreateImage(overrideSource: Bitmap? = null, overrideLabel: String? = null) {
         val state = _uiState.value
-        val source = state.sourceBitmap ?: return
-        val presetUsed = if (state.sourceLabel.startsWith("Preset:")) state.selectedPreset else null
+        val source = overrideSource ?: state.sourceBitmap ?: run {
+            showMessage("Ambil foto atau Upload dari Galeri terlebih dahulu.")
+            return
+        }
+
+        if (overrideSource != null) {
+            _uiState.update {
+                it.copy(
+                    sourceBitmap = overrideSource,
+                    sourceLabel = overrideLabel ?: "Tangkapan Kamera",
+                    enhancedBitmap = null,
+                    aiArtDirection = null,
+                    lastUsedFallback = false
+                )
+            }
+        }
 
         viewModelScope.launch {
             _uiState.update {
@@ -169,7 +179,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val enhanced = withContext(Dispatchers.Default) {
-                LocalImageEnhancer.enhance(source, presetUsed)
+                LocalImageEnhancer.enhance(source)
             }
 
             val feedback = when {

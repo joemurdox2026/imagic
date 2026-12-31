@@ -27,32 +27,12 @@ enum class MotionStyle(
     FLOATING_PARTICLES("Floating Particles", "Kilau partikel emas melayang")
 }
 
-enum class SketchPreset(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val accentHex: Long
-) {
-    COFFEE("coffee", "Sketsa Kopi", "Cangkir latte hangat", 0xFFD97706),
-    CAR("car", "Gambar Mobil", "Coupe sporty aerodinamis", 0xFF10B981),
-    CAT("cat", "Coretan Kucing", "Kucing menggemaskan", 0xFF38BDF8)
-}
-
 enum class ApiKeyStatus {
     NOT_CONFIGURED,
     SAVED_UNTESTED,
     VERIFIED,
     ERROR
 }
-
-data class EnhancementResult(
-    val originalBitmap: Bitmap,
-    val enhancedBitmap: Bitmap,
-    val usedEngine: AiEngineMode,
-    val statusMessage: String,
-    val usedFallback: Boolean,
-    val aiArtDirection: String? = null
-)
 
 data class GeminiTestResult(
     val success: Boolean,
@@ -63,10 +43,9 @@ data class GeminiTestResult(
 data class ImagicUiState(
     val destination: AppDestination = AppDestination.STUDIO,
     val currentStep: StudioStep = StudioStep.SCAN,
-    val selectedPreset: SketchPreset = SketchPreset.COFFEE,
     val selectedMotionStyle: MotionStyle = MotionStyle.CINEMATIC_ZOOM,
     val sourceBitmap: Bitmap? = null,
-    val sourceLabel: String = "Preset: Sketsa Kopi",
+    val sourceLabel: String = "Belum ada gambar",
     val enhancedBitmap: Bitmap? = null,
     val isProcessing: Boolean = false,
     val processingMessage: String = "",

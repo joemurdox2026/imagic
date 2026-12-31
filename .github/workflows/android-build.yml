@@ -60,30 +60,30 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release v1.0.0 with imagic.apk
+      - name: Publish GitHub Release v1.0.1 with imagic.apk
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > /tmp/release_notes.md
-          Rilis perdana **Imagic — Image & Motion** (v1.0.0).
+          Pembaruan **Imagic — Image & Motion** (**v1.0.1**).
 
-          ### Fitur Utama
-          - Alur 3 langkah interaktif: **1. Scan** (CameraX, Photo Picker, 3 preset sketsa), **2. Image** (Before/After Slider + ekspor PNG), dan **3. Motion** (Short Movie Studio + ekspor MP4).
-          - Integrasi **Gemini API (BYOK)** terenkripsi dengan **Android Keystore + EncryptedSharedPreferences** (`AES256_SIV` / `AES256_GCM`) dan fallback otomatis ke Mode Lokal / Simulasi (Offline).
-          - Hardening keamanan: izin minimal (`CAMERA` & `INTERNET`), HTTPS-only (`generativelanguage.googleapis.com`), `allowBackup=false`, ProGuard/R8 release config, serta lolos **Gitleaks Secret Scan** dan **Android Lint**.
+          ### Perbaikan di v1.0.1
+          - **Kamera aktif otomatis & bebas layar hitam**: CameraX `PreviewView` kini memakai mode `COMPATIBLE` (`TextureView`) tanpa `Crossfade`, ditambah tombol ganti kamera depan/belakang dan rotasi EXIF otomatis.
+          - **Tombol "Scan & Buat Image" diperbaiki**: Kini langsung menjepret dari kamera live dan lanjut ke tahap **Image** saat kamera aktif (serta otomatis membuka/meminta izin kamera bila belum ada gambar).
+          - **Semua gambar default & preset simulasi dihapus**: Aplikasi dimulai bersih tanpa gambar bawaan — hanya menggunakan foto asli dari Kamera atau Android Photo Picker.
 
           ### Cara Instal
-          Unduh langsung file `imagic.apk` di bagian **Assets**, lalu buka dan instal di perangkat Android Anda (Android 8.0+ / API 26+).
+          Unduh langsung file `imagic.apk` di bagian **Assets**, lalu instal/perbarui di perangkat Android Anda (Android 8.0+ / API 26+).
 
           *Copyright © t.n 2026*
           EOF
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 app/build/outputs/apk/debug/imagic.apk --clobber
-            gh release edit v1.0.0 --notes-file /tmp/release_notes.md
+          if gh release view v1.0.1 >/dev/null 2>&1; then
+            gh release upload v1.0.1 app/build/outputs/apk/debug/imagic.apk --clobber
+            gh release edit v1.0.1 --notes-file /tmp/release_notes.md
           else
-            gh release create v1.0.0 app/build/outputs/apk/debug/imagic.apk \
-              --title "Imagic v1.0.0" \
+            gh release create v1.0.1 app/build/outputs/apk/debug/imagic.apk \
+              --title "Imagic v1.0.1" \
               --notes-file /tmp/release_notes.md \
               --latest
           fi

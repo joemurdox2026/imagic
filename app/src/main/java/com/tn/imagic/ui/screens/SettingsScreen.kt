@@ -415,7 +415,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Version", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
-                Text("v1.0.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
+                Text("v1.0.1", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

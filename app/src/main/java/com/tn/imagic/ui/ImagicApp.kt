@@ -1,6 +1,5 @@
 package com.tn.imagic.ui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,37 +135,36 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                         onStepSelected = { viewModel.selectStep(it) }
                     )
 
-                    Crossfade(
-                        targetState = uiState.currentStep,
-                        label = "studio_step_crossfade",
-                        modifier = Modifier.weight(1f)
-                    ) { step ->
-                        when (step) {
-                            StudioStep.SCAN -> ScanScreen(
-                                uiState = uiState,
-                                onPresetSelected = viewModel::selectPreset,
-                                onImageCapturedOrPicked = viewModel::setCapturedOrPickedBitmap,
-                                onPickGalleryUri = viewModel::loadImageFromGalleryUri,
-                                onScanAndEnhance = viewModel::scanAndCreateImage,
-                                onError = viewModel::showMessage
-                            )
+                    when (uiState.currentStep) {
+                        StudioStep.SCAN -> ScanScreen(
+                            uiState = uiState,
+                            onImageCapturedOrPicked = viewModel::setCapturedOrPickedBitmap,
+                            onClearImage = viewModel::clearSourceBitmap,
+                            onPickGalleryUri = viewModel::loadImageFromGalleryUri,
+                            onScanAndEnhance = { overrideBmp, overrideLabel ->
+                                viewModel.scanAndCreateImage(overrideBmp, overrideLabel)
+                            },
+                            onError = viewModel::showMessage,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                            StudioStep.IMAGE -> ImageResultScreen(
-                                uiState = uiState,
-                                onMotionStyleSelected = viewModel::selectMotionStyle,
-                                onDownloadImage = viewModel::downloadImagePng,
-                                onProceedToMotion = { viewModel.selectStep(StudioStep.MOTION) },
-                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
-                            )
+                        StudioStep.IMAGE -> ImageResultScreen(
+                            uiState = uiState,
+                            onMotionStyleSelected = viewModel::selectMotionStyle,
+                            onDownloadImage = viewModel::downloadImagePng,
+                            onProceedToMotion = { viewModel.selectStep(StudioStep.MOTION) },
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                            modifier = Modifier.weight(1f)
+                        )
 
-                            StudioStep.MOTION -> MotionStudioScreen(
-                                uiState = uiState,
-                                onMotionStyleSelected = viewModel::selectMotionStyle,
-                                onDownloadVideo = viewModel::downloadMotionMp4,
-                                onDownloadImage = viewModel::downloadImagePng,
-                                onBackToScan = viewModel::restartScan
-                            )
-                        }
+                        StudioStep.MOTION -> MotionStudioScreen(
+                            uiState = uiState,
+                            onMotionStyleSelected = viewModel::selectMotionStyle,
+                            onDownloadVideo = viewModel::downloadMotionMp4,
+                            onDownloadImage = viewModel::downloadImagePng,
+                            onBackToScan = viewModel::restartScan,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 } else {
                     SettingsScreen(
