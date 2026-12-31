@@ -3,9 +3,12 @@ package com.tn.imagic.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -353,23 +356,75 @@ fun SettingsScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(ImagicColors.DeepNavy.copy(alpha = 0.7f))
                         .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Model Terdeteksi di API Key Anda:",
+                        text = "Model Terdeteksi di API Key Anda (ketuk untuk memilih):",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = ImagicColors.GoldLight
                     )
-                    Text(
-                        text = "Image: ${uiState.discoveredImageModels.take(3).joinToString(", ").ifBlank { "-" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ImagicColors.TextSecondary
-                    )
-                    Text(
-                        text = "Video: ${uiState.discoveredVideoModels.take(3).joinToString(", ").ifBlank { "-" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ImagicColors.TextSecondary
-                    )
+
+                    if (uiState.discoveredImageModels.isNotEmpty()) {
+                        Text(
+                            text = "Image Models (${uiState.discoveredImageModels.size}):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ImagicColors.EmeraldLight
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ModelChip(
+                                label = "Auto",
+                                selected = imageModelInput.isBlank(),
+                                onClick = {
+                                    imageModelInput = ""
+                                    onSaveModelOverrides("", videoModelInput)
+                                }
+                            )
+                            uiState.discoveredImageModels.forEach { modelId ->
+                                ModelChip(
+                                    label = modelId,
+                                    selected = imageModelInput == modelId,
+                                    onClick = {
+                                        imageModelInput = modelId
+                                        onSaveModelOverrides(modelId, videoModelInput)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.discoveredVideoModels.isNotEmpty()) {
+                        Text(
+                            text = "Video Models (${uiState.discoveredVideoModels.size}):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ImagicColors.GoldLight
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ModelChip(
+                                label = "Auto",
+                                selected = videoModelInput.isBlank(),
+                                onClick = {
+                                    videoModelInput = ""
+                                    onSaveModelOverrides(imageModelInput, "")
+                                }
+                            )
+                            uiState.discoveredVideoModels.forEach { modelId ->
+                                ModelChip(
+                                    label = modelId,
+                                    selected = videoModelInput == modelId,
+                                    onClick = {
+                                        videoModelInput = modelId
+                                        onSaveModelOverrides(imageModelInput, modelId)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -436,7 +491,7 @@ fun SettingsScreen(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Version", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
-                Text("v1.2.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
+                Text("v1.2.1", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ImagicColors.TextPrimary)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Copyright", style = MaterialTheme.typography.bodyMedium, color = ImagicColors.TextMuted)
@@ -445,5 +500,35 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun ModelChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) ImagicColors.CorporateDarkGreen else ImagicColors.SurfaceCard
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) ImagicColors.EmeraldLight else ImagicColors.OutlineSubtle,
+                shape = RoundedCornerShape(50)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) ImagicColors.EmeraldLight else ImagicColors.TextSecondary
+        )
     }
 }

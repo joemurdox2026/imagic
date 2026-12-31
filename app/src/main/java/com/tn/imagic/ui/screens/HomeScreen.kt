@@ -294,7 +294,7 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Imagic v1.2.0 • Tidak ada gambar default. Semua proses dari foto Anda sendiri.",
+            text = "Imagic v1.2.1 • Tidak ada gambar default. Semua proses dari foto Anda sendiri.",
             color = ImagicColors.TextMuted,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,

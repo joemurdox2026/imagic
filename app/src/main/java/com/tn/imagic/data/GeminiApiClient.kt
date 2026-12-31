@@ -205,12 +205,14 @@ class GeminiApiClient {
             }
         }
 
-        val summary = errors.take(2).joinToString(" | ").ifBlank {
+        val summary = if (errors.isEmpty()) {
             "Tidak ada model image generation yang aktif pada API key Anda."
+        } else {
+            errors.joinToString("\n") { "• $it" }
         }
         Result.failure(
             IOException(
-                "Gagal membuat image hyper-realistik. $summary. Pastikan billing Google AI Studio aktif atau cek Model Image di Pengaturan."
+                "Gagal membuat image hyper-realistik (${errors.size} model dicoba):\n$summary\n\nPastikan Cloud Billing (Tier 1+) aktif di Google AI Studio."
             )
         )
     }
@@ -368,12 +370,14 @@ class GeminiApiClient {
             }
         }
 
-        val summary = errors.take(2).joinToString(" | ").ifBlank {
+        val summary = if (errors.isEmpty()) {
             "Tidak ada model video generation (Veo/Omni) yang aktif pada API key Anda."
+        } else {
+            errors.joinToString("\n") { "• $it" }
         }
         Result.failure(
             IOException(
-                "Gagal membuat Motion AI. $summary. Pastikan akun Google AI Studio mendukung model video berbayar atau sesuaikan Model Video di Pengaturan."
+                "Gagal membuat Motion AI (${errors.size} model dicoba):\n$summary\n\nPastikan Cloud Billing (Tier 1+) aktif atau pilih Model Video di Pengaturan."
             )
         )
     }
@@ -476,13 +480,20 @@ class GeminiApiClient {
                 val id = fullName.removePrefix("models/")
                 val lower = id.lowercase()
                 val methods = obj.optJSONArray("supportedGenerationMethods")
-                val supportsGenerate = methods?.toString()?.contains("generateContent") == true
-                val supportsPredictLong = methods?.toString()?.contains("predictLongRunning") == true
+                val methodsStr = methods?.toString().orEmpty()
+                val supportsGenerate = methodsStr.contains("generateContent")
+                val supportsPredictLong = methodsStr.contains("predictLongRunning") ||
+                    methodsStr.contains("generateVideos")
 
-                if (supportsGenerate && (lower.contains("image") || lower.contains("banana"))) {
+                if (supportsGenerate && (lower.contains("image") || lower.contains("banana") || lower.contains("imagen"))) {
                     imageList.add(id)
                 }
-                if (supportsPredictLong || lower.contains("veo") || (lower.contains("omni") && lower.contains("video"))) {
+                if (supportsPredictLong ||
+                    lower.contains("veo") ||
+                    lower.contains("video") ||
+                    lower.contains("omni") ||
+                    lower.contains("movie")
+                ) {
                     videoList.add(id)
                 }
             }
@@ -554,8 +565,13 @@ class GeminiApiClient {
             JSONObject(body).optJSONObject("error")?.optString("message")
         }.getOrNull()?.takeIf { it.isNotBlank() }
 
-        return if (parsedMsg != null) {
-            "HTTP $httpCode: ${parsedMsg.take(160)}"
+        val concise = parsedMsg
+            ?.substringBefore("For more information")
+            ?.trim()
+            ?.take(120)
+
+        return if (!concise.isNullOrBlank()) {
+            "HTTP $httpCode — $concise"
         } else {
             "HTTP $httpCode"
         }

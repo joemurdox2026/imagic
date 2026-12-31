@@ -60,30 +60,30 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release v1.2.0 with imagic.apk
+      - name: Publish GitHub Release v1.2.1 with imagic.apk
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > /tmp/release_notes.md
-          Pembaruan besar **Imagic — Image & Motion** (**v1.2.0**).
+          Pembaruan diagnostik **Imagic — Image & Motion** (**v1.2.1**).
 
-          ### Perubahan Utama di v1.2.0
-          - **Image Hyper-Realistik Sejati (tanpa filter palsu)**: Menghapus fallback filter warna lokal (`Enhanced`). Kini langsung memanggil model **Gemini Image-to-Image** terbaru (`gemini-3.1-flash-image`, `gemini-2.5-flash-image`, dsb. — terdeteksi otomatis dari API key Anda) dan menampilkan error jelas bila gagal.
-          - **Motion AI Video Bergerak Sejati (bukan geser gambar)**: Menghapus animasi Canvas *pan/zoom*. Kini memanggil **Gemini/Veo Image-to-Video** (`predictLongRunning` + polling + unduh MP4 asli) dan memutarnya langsung di `VideoView` dengan opsi prompt gerakan bebas (mis. *"kucing berkedip dan menggerakkan ekor"*).
-          - **Deteksi Model Otomatis & Manual Override**: Tekan **"Tes & Deteksi Model"** di tab **Pengaturan** untuk melihat model Image & Video aktif pada API key Anda, lengkap dengan kolom override manual terenkripsi.
+          ### Perubahan Utama di v1.2.1
+          - **Status semua model yang dicoba**: Pesan error kini menampilkan **seluruh** model Image/Video yang dicoba satu per baris secara ringkas (tidak lagi terpotong 2 model pertama).
+          - **Pilihan Model Interaktif (Chips)**: Setelah menekan **"Tes & Deteksi Model"** di tab **Pengaturan**, semua model Image & Video yang ditemukan bisa langsung diketuk untuk dipilih (termasuk chip **Auto**).
+          - **Deteksi Model Video Diperluas**: Mendeteksi metode `predictLongRunning`, `generateVideos`, serta nama model `veo`, `video`, `omni`, dan `movie`.
 
           ### Cara Instal
           Unduh langsung file `imagic.apk` di bagian **Assets**, lalu instal/perbarui di perangkat Android Anda (Android 8.0+ / API 26+).
 
           *Copyright © t.n 2026*
           EOF
-          if gh release view v1.2.0 >/dev/null 2>&1; then
-            gh release upload v1.2.0 app/build/outputs/apk/debug/imagic.apk --clobber
-            gh release edit v1.2.0 --notes-file /tmp/release_notes.md
+          if gh release view v1.2.1 >/dev/null 2>&1; then
+            gh release upload v1.2.1 app/build/outputs/apk/debug/imagic.apk --clobber
+            gh release edit v1.2.1 --notes-file /tmp/release_notes.md
           else
-            gh release create v1.2.0 app/build/outputs/apk/debug/imagic.apk \
-              --title "Imagic v1.2.0" \
+            gh release create v1.2.1 app/build/outputs/apk/debug/imagic.apk \
+              --title "Imagic v1.2.1" \
               --notes-file /tmp/release_notes.md \
               --latest
           fi
