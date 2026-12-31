@@ -61,6 +61,7 @@ import com.tn.imagic.data.ImagicUiState
 import com.tn.imagic.ui.components.ImagicLogo
 import com.tn.imagic.ui.theme.ImagicColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: ImagicUiState,
