@@ -16,6 +16,11 @@ enum class AppDestination {
     SETTINGS
 }
 
+enum class AiTierMode(val displayName: String, val shortLabel: String) {
+    FREE("AI Gratis (Multi-Provider Failover)", "Free"),
+    PAID("AI Berbayar (Gemini API)", "Paid")
+}
+
 enum class MotionPreset(
     val displayName: String,
     val subtitle: String,
@@ -71,6 +76,7 @@ data class GeminiVideoResult(
 data class ImagicUiState(
     val destination: AppDestination = AppDestination.HOME,
     val currentStep: StudioStep = StudioStep.SCAN,
+    val aiTierMode: AiTierMode = AiTierMode.FREE,
     val selectedMotionPreset: MotionPreset = MotionPreset.NATURAL_ALIVE,
     val customMotionPrompt: String = "",
     val sourceBitmap: Bitmap? = null,
@@ -87,6 +93,10 @@ data class ImagicUiState(
     val aiCaption: String? = null,
     val hasApiKey: Boolean = false,
     val maskedApiKey: String = "",
+    val hasHfToken: Boolean = false,
+    val hasCfWorker: Boolean = false,
+    val hasPollinationsKey: Boolean = false,
+    val cfWorkerUrl: String = "",
     val apiKeyStatus: ApiKeyStatus = ApiKeyStatus.NOT_CONFIGURED,
     val imageModelOverride: String = "",
     val videoModelOverride: String = "",

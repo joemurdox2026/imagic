@@ -223,7 +223,14 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                 } else {
                     SettingsScreen(
                         uiState = uiState,
+                        onSelectAiTierMode = viewModel::selectAiTierMode,
                         onSaveApiKey = viewModel::saveApiKey,
+                        onSaveHfToken = viewModel::saveHfToken,
+                        onClearHfToken = viewModel::clearHfToken,
+                        onSaveCfWorkerConfig = viewModel::saveCfWorkerConfig,
+                        onClearCfWorkerConfig = viewModel::clearCfWorkerConfig,
+                        onSavePollinationsKey = viewModel::savePollinationsKey,
+                        onClearPollinationsKey = viewModel::clearPollinationsKey,
                         onSaveModelOverrides = viewModel::saveModelOverrides,
                         onTestConnection = viewModel::testGeminiConnection,
                         onClearApiKey = viewModel::clearApiKey,

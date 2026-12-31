@@ -104,6 +104,69 @@ class GeminiApiClient {
         }
 
     /**
+     * Uses Gemini Flash text/vision (available on free tier!) to describe the scanned
+     * photo or sketch as a concise photorealistic English prompt for free image generators.
+     */
+    suspend fun describeImageForPrompt(
+        apiKey: String,
+        bitmap: Bitmap
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) return@withContext null
+        val jpegBytes = compressAndValidate(bitmap) ?: return@withContext null
+        val base64Image = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+
+        val payload = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray()
+                            .put(
+                                JSONObject().put(
+                                    "text",
+                                    "Describe the main subject, pose, colors, and setting of this sketch or photo in 1 concise English sentence suitable as a photorealistic image generation prompt. Output ONLY the description."
+                                )
+                            )
+                            .put(
+                                JSONObject().put(
+                                    "inline_data",
+                                    JSONObject()
+                                        .put("mime_type", "image/jpeg")
+                                        .put("data", base64Image)
+                                )
+                            )
+                    )
+                )
+            )
+            put("generationConfig", JSONObject().put("maxOutputTokens", 80))
+        }
+
+        val request = Request.Builder()
+            .url("$BASE_URL/models/gemini-2.0-flash:generateContent")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .header(API_KEY_HEADER, cleanKey)
+            .header("Content-Type", "application/json")
+            .build()
+
+        runCatching {
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string().orEmpty())
+                json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    /**
      * Generates a true hyper-realistic image from the input photo/sketch using the user's
      * latest available Gemini image-generation model. Never silently falls back to color filters.
      */

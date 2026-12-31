@@ -7,9 +7,14 @@
         </trust-anchors>
     </base-config>
 
-    <!-- Explicitly enforce HTTPS/TLS for official Google Gemini API domain -->
+    <!-- Official HTTPS/TLS AI provider domains -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">generativelanguage.googleapis.com</domain>
+        <domain includeSubdomains="false">router.huggingface.co</domain>
+        <domain includeSubdomains="false">gen.pollinations.ai</domain>
+        <domain includeSubdomains="false">image.pollinations.ai</domain>
+        <domain includeSubdomains="false">aihorde.net</domain>
+        <domain includeSubdomains="true">workers.dev</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

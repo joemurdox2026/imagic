@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tn.imagic.data.AiTierMode
 import com.tn.imagic.data.ApiKeyStatus
 import com.tn.imagic.data.AppDestination
+import com.tn.imagic.data.FreeAiClient
 import com.tn.imagic.data.GeminiApiClient
 import com.tn.imagic.data.ImagicUiState
 import com.tn.imagic.data.MediaExportManager
@@ -23,6 +25,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
 
     private val secureKeyStore = SecureKeyStore(application.applicationContext)
     private val geminiApiClient = GeminiApiClient()
+    private val freeAiClient = FreeAiClient()
 
     private val _uiState = MutableStateFlow(ImagicUiState())
     val uiState: StateFlow<ImagicUiState> = _uiState.asStateFlow()
@@ -32,17 +35,36 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 destination = AppDestination.HOME,
+                aiTierMode = secureKeyStore.getAiTierMode(),
                 sourceBitmap = null,
                 sourceLabel = "Belum ada gambar",
                 generatedBitmap = null,
                 hasApiKey = hasKey,
                 maskedApiKey = secureKeyStore.getMaskedGeminiApiKey(),
+                hasHfToken = secureKeyStore.hasHfToken(),
+                hasCfWorker = secureKeyStore.hasCfWorker(),
+                hasPollinationsKey = secureKeyStore.hasPollinationsKey(),
+                cfWorkerUrl = secureKeyStore.getCfWorkerUrl(),
                 apiKeyStatus = if (hasKey) ApiKeyStatus.SAVED_UNTESTED else ApiKeyStatus.NOT_CONFIGURED,
                 imageModelOverride = secureKeyStore.getImageModelOverride(),
                 videoModelOverride = secureKeyStore.getVideoModelOverride()
             )
         }
         MediaExportManager.cleanupTempFiles(application.applicationContext)
+    }
+
+    fun selectAiTierMode(mode: AiTierMode) {
+        secureKeyStore.saveAiTierMode(mode)
+        _uiState.update {
+            it.copy(
+                aiTierMode = mode,
+                snackbarMessage = if (mode == AiTierMode.FREE) {
+                    "Mode aktif: AI Gratis (Multi-Provider Failover)"
+                } else {
+                    "Mode aktif: AI Berbayar (Gemini API)"
+                }
+            )
+        }
     }
 
     fun selectDestination(destination: AppDestination) {
@@ -147,10 +169,11 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun scanAndCreateHyperRealisticImage(source: Bitmap, label: String) {
-        // Delete previous temporary generated video file when starting a new image scan
         _uiState.value.generatedVideoFile?.let { file ->
             if (file.exists()) file.delete()
         }
+
+        val currentTier = _uiState.value.aiTierMode
 
         viewModelScope.launch {
             _uiState.update {
@@ -165,13 +188,70 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                     videoError = null,
                     aiCaption = null,
                     isGeneratingImage = true,
-                    processingMessage = "Menghubungi Gemini AI untuk gambar hyper-realistik..."
+                    processingMessage = if (currentTier == AiTierMode.FREE) {
+                        "Menjalankan rantai AI Gratis..."
+                    } else {
+                        "Menghubungi Gemini AI berbayar..."
+                    }
                 )
             }
 
+            if (currentTier == AiTierMode.FREE) {
+                // If user has a Gemini key (free tier text/vision works!), describe the scanned image accurately
+                val geminiKey = secureKeyStore.getGeminiApiKey()
+                val description = if (!geminiKey.isNullOrBlank()) {
+                    _uiState.update { it.copy(processingMessage = "Menganalisis objek hasil scan...") }
+                    geminiApiClient.describeImageForPrompt(geminiKey, source)
+                } else null
+
+                val freeConfig = FreeAiClient.FreeConfig(
+                    cfWorkerUrl = secureKeyStore.getCfWorkerUrl(),
+                    cfApiKey = secureKeyStore.getCfApiKey(),
+                    hfToken = secureKeyStore.getHfToken(),
+                    pollinationsKey = secureKeyStore.getPollinationsKey()
+                )
+
+                val result = freeAiClient.generateHyperRealisticImageFree(
+                    sourceBitmap = source,
+                    subjectDescription = description,
+                    config = freeConfig,
+                    onProgress = { msg -> _uiState.update { it.copy(processingMessage = msg) } }
+                )
+
+                result.onSuccess { imgRes ->
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingImage = false,
+                            processingMessage = "",
+                            generatedBitmap = imgRes.bitmap,
+                            generatedImageModel = imgRes.modelUsed,
+                            imageError = null,
+                            aiCaption = description ?: imgRes.caption,
+                            currentStep = StudioStep.IMAGE,
+                            destination = AppDestination.STUDIO,
+                            snackbarMessage = "Selesai via ${imgRes.modelUsed}!"
+                        )
+                    }
+                }.onFailure { err ->
+                    val errorText = err.message ?: "Semua provider AI Gratis gagal."
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingImage = false,
+                            processingMessage = "",
+                            imageError = errorText,
+                            currentStep = StudioStep.IMAGE,
+                            destination = AppDestination.STUDIO,
+                            snackbarMessage = "Gagal di semua provider AI Gratis."
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            // PAID MODE (Gemini API Tier 1+)
             val storedKey = secureKeyStore.getGeminiApiKey()
             if (storedKey.isNullOrBlank()) {
-                val msg = "Gemini API Key belum diatur. Buka Pengaturan lalu masukkan API key berbayar Anda."
+                val msg = "Gemini API Key belum diatur. Buka Pengaturan atau beralih ke mode AI Gratis."
                 _uiState.update {
                     it.copy(
                         isGeneratingImage = false,
@@ -190,9 +270,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 bitmap = source,
                 modelOverride = _uiState.value.imageModelOverride,
                 discoveredImageModels = _uiState.value.discoveredImageModels,
-                onProgress = { msg ->
-                    _uiState.update { it.copy(processingMessage = msg) }
-                }
+                onProgress = { msg -> _uiState.update { it.copy(processingMessage = msg) } }
             )
 
             result.onSuccess { imgRes ->
@@ -215,12 +293,10 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         isGeneratingImage = false,
                         processingMessage = "",
-                        generatedBitmap = null,
-                        generatedImageModel = null,
                         imageError = errorText,
                         currentStep = StudioStep.IMAGE,
                         destination = AppDestination.STUDIO,
-                        snackbarMessage = errorText
+                        snackbarMessage = "Gagal membuat gambar hyper-realistik."
                     )
                 }
             }
@@ -233,12 +309,6 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             showMessage("Belum ada gambar untuk dianimasikan.")
             return
         }
-        val storedKey = secureKeyStore.getGeminiApiKey()
-        if (storedKey.isNullOrBlank()) {
-            val msg = "Gemini API Key belum diatur. Buka Pengaturan untuk menggunakan Motion AI."
-            _uiState.update { it.copy(videoError = msg, snackbarMessage = msg) }
-            return
-        }
 
         val prompt = buildString {
             append(state.selectedMotionPreset.promptInstruction)
@@ -248,7 +318,6 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Remove previous temporary MP4 if regenerating
         state.generatedVideoFile?.let { if (it.exists()) it.delete() }
 
         viewModelScope.launch {
@@ -262,6 +331,62 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
+            if (state.aiTierMode == AiTierMode.FREE) {
+                val freeConfig = FreeAiClient.FreeConfig(
+                    cfWorkerUrl = secureKeyStore.getCfWorkerUrl(),
+                    cfApiKey = secureKeyStore.getCfApiKey(),
+                    hfToken = secureKeyStore.getHfToken(),
+                    pollinationsKey = secureKeyStore.getPollinationsKey()
+                )
+
+                val result = freeAiClient.generateMotionVideoFree(
+                    context = getApplication(),
+                    sourceBitmap = startFrame,
+                    motionPrompt = prompt,
+                    config = freeConfig,
+                    onProgress = { msg -> _uiState.update { it.copy(processingMessage = msg) } }
+                )
+
+                result.onSuccess { vidRes ->
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingVideo = false,
+                            processingMessage = "",
+                            generatedVideoFile = vidRes.videoFile,
+                            generatedVideoModel = vidRes.modelUsed,
+                            videoError = null,
+                            snackbarMessage = "Video selesai via ${vidRes.modelUsed}!"
+                        )
+                    }
+                }.onFailure { err ->
+                    val errorText = err.message ?: "Gagal membuat video AI Gratis."
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingVideo = false,
+                            processingMessage = "",
+                            videoError = errorText,
+                            snackbarMessage = "Free Video AI gagal."
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            // PAID MODE (Gemini/Veo)
+            val storedKey = secureKeyStore.getGeminiApiKey()
+            if (storedKey.isNullOrBlank()) {
+                val msg = "Gemini API Key belum diatur. Buka Pengaturan untuk menggunakan Motion AI berbayar."
+                _uiState.update {
+                    it.copy(
+                        isGeneratingVideo = false,
+                        processingMessage = "",
+                        videoError = msg,
+                        snackbarMessage = msg
+                    )
+                }
+                return@launch
+            }
+
             val result = geminiApiClient.generateAiMotionVideo(
                 context = getApplication(),
                 apiKey = storedKey,
@@ -269,9 +394,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                 motionPrompt = prompt,
                 modelOverride = state.videoModelOverride,
                 discoveredVideoModels = state.discoveredVideoModels,
-                onProgress = { msg ->
-                    _uiState.update { it.copy(processingMessage = msg) }
-                }
+                onProgress = { msg -> _uiState.update { it.copy(processingMessage = msg) } }
             )
 
             result.onSuccess { vidRes ->
@@ -291,13 +414,79 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         isGeneratingVideo = false,
                         processingMessage = "",
-                        generatedVideoFile = null,
-                        generatedVideoModel = null,
                         videoError = errorText,
-                        snackbarMessage = errorText
+                        snackbarMessage = "Gagal membuat Motion AI."
                     )
                 }
             }
+        }
+    }
+
+    // --- Key Management ---
+    fun saveHfToken(token: String) {
+        if (secureKeyStore.saveHfToken(token)) {
+            _uiState.update {
+                it.copy(
+                    hasHfToken = true,
+                    snackbarMessage = "Token Hugging Face terenkripsi & disimpan."
+                )
+            }
+        } else {
+            showMessage("Token Hugging Face tidak boleh kosong.")
+        }
+    }
+
+    fun clearHfToken() {
+        secureKeyStore.clearHfToken()
+        _uiState.update {
+            it.copy(hasHfToken = false, snackbarMessage = "Token Hugging Face dihapus.")
+        }
+    }
+
+    fun saveCfWorkerConfig(url: String, apiKey: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isNotEmpty() && !cleanUrl.startsWith("https://")) {
+            showMessage("URL Cloudflare Worker harus diawali https://")
+            return
+        }
+        secureKeyStore.saveCfWorkerConfig(cleanUrl, apiKey)
+        _uiState.update {
+            it.copy(
+                hasCfWorker = secureKeyStore.hasCfWorker(),
+                cfWorkerUrl = secureKeyStore.getCfWorkerUrl(),
+                snackbarMessage = "Konfigurasi Cloudflare Workers AI disimpan."
+            )
+        }
+    }
+
+    fun clearCfWorkerConfig() {
+        secureKeyStore.clearCfWorkerConfig()
+        _uiState.update {
+            it.copy(
+                hasCfWorker = false,
+                cfWorkerUrl = "",
+                snackbarMessage = "Konfigurasi Cloudflare dihapus."
+            )
+        }
+    }
+
+    fun savePollinationsKey(key: String) {
+        if (secureKeyStore.savePollinationsKey(key)) {
+            _uiState.update {
+                it.copy(
+                    hasPollinationsKey = true,
+                    snackbarMessage = "Key Pollinations.ai terenkripsi & disimpan."
+                )
+            }
+        } else {
+            showMessage("Key Pollinations.ai tidak boleh kosong.")
+        }
+    }
+
+    fun clearPollinationsKey() {
+        secureKeyStore.clearPollinationsKey()
+        _uiState.update {
+            it.copy(hasPollinationsKey = false, snackbarMessage = "Key Pollinations.ai dihapus.")
         }
     }
 
@@ -328,7 +517,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
                     hasApiKey = true,
                     maskedApiKey = secureKeyStore.getMaskedGeminiApiKey(),
                     apiKeyStatus = ApiKeyStatus.SAVED_UNTESTED,
-                    connectionMessage = "API key tersimpan aman. Tekan 'Tes Koneksi Gemini' untuk deteksi model otomatis.",
+                    connectionMessage = "API key tersimpan aman. Tekan 'Tes & Deteksi Model' untuk cek model.",
                     snackbarMessage = "API key berhasil dienkripsi & disimpan."
                 )
             }
@@ -418,7 +607,6 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     isExportingVideo = false,
-                    // Note: MediaExportManager deletes temp file after saving, clear reference only if moved
                     generatedVideoFile = if (videoFile.exists()) videoFile else null,
                     snackbarMessage = result.getOrElse { err ->
                         err.message ?: "Gagal menyimpan video MP4."
