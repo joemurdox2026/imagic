@@ -200,6 +200,7 @@ fun ImagicApp(viewModel: ImagicViewModel = viewModel()) {
                         StudioStep.SCAN -> Unit
                         StudioStep.IMAGE -> ImageResultScreen(
                             uiState = uiState,
+                            onCustomSubjectPromptChanged = viewModel::updateCustomSubjectPrompt,
                             onMotionPresetSelected = viewModel::selectMotionPreset,
                             onRetryImage = viewModel::retryHyperRealisticImage,
                             onDownloadImage = viewModel::downloadImagePng,

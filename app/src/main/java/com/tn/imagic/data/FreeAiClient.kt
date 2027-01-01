@@ -58,7 +58,15 @@ class FreeAiClient {
         config: FreeConfig,
         onProgress: (String) -> Unit = {}
     ): Result<GeminiImageResult> = withContext(Dispatchers.IO) {
-        val basePrompt = buildPhotorealisticPrompt(subjectDescription)
+        val cleanSubject = subjectDescription?.trim().orEmpty()
+        if (cleanSubject.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "Objek foto belum bisa dibaca otomatis. Ketik deskripsi singkat isi foto di kolom 'Deskripsi Objek' di bawah (mis. 'ancient stone temple carving of a person riding a bicycle'), atau pastikan Gemini API key aktif di Pengaturan."
+                )
+            )
+        }
+        val basePrompt = buildPhotorealisticPrompt(cleanSubject)
         val errors = mutableListOf<String>()
 
         // 1. Cloudflare Workers AI (highest priority when configured)
@@ -449,10 +457,8 @@ class FreeAiClient {
         }
     }
 
-    private fun buildPhotorealisticPrompt(subjectDescription: String?): String {
-        val subject = subjectDescription?.trim()?.takeIf { it.isNotBlank() }
-            ?: "a lifelike object photographed in a modern studio"
-        return "Ultra hyper-realistic DSLR photograph of $subject, 8k raw photo, natural textures, physically accurate studio lighting, crisp focus, shallow depth of field, no cartoon, no sketch lines, no watermark"
+    private fun buildPhotorealisticPrompt(subjectDescription: String): String {
+        return "Ultra hyper-realistic photograph of $subjectDescription, natural textures, physically accurate lighting, crisp focus, rich authentic colors, realistic shadows, no cartoon, no sketch lines, no phone UI, no watermark"
     }
 
     private fun bitmapToJpegBytes(bitmap: Bitmap, maxDim: Int): ByteArray {

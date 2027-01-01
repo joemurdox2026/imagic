@@ -126,7 +126,7 @@ class GeminiApiClient {
                             .put(
                                 JSONObject().put(
                                     "text",
-                                    "Describe the main subject, pose, colors, and setting of this sketch or photo in 1 concise English sentence suitable as a photorealistic image generation prompt. Output ONLY the description."
+                                    "Describe the exact main subject, pose, action, colors, textures, and setting of this photo or sketch in 1 concise English sentence suitable as a photorealistic image generation prompt. Ignore phone UI overlays/screenshots if present. Output ONLY the description."
                                 )
                             )
                             .put(
@@ -140,30 +140,43 @@ class GeminiApiClient {
                     )
                 )
             )
-            put("generationConfig", JSONObject().put("maxOutputTokens", 80))
+            put("generationConfig", JSONObject().put("maxOutputTokens", 100))
         }
 
-        val request = Request.Builder()
-            .url("$BASE_URL/models/gemini-2.0-flash:generateContent")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .header(API_KEY_HEADER, cleanKey)
-            .header("Content-Type", "application/json")
-            .build()
+        val visionModels = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-flash-latest"
+        )
 
-        runCatching {
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val json = JSONObject(resp.body?.string().orEmpty())
-                json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
+        for (model in visionModels) {
+            val request = Request.Builder()
+                .url("$BASE_URL/models/$model:generateContent")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .header(API_KEY_HEADER, cleanKey)
+                .header("Content-Type", "application/json")
+                .build()
+
+            val text = runCatching {
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    json.optJSONArray("candidates")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("content")
+                        ?.optJSONArray("parts")
+                        ?.optJSONObject(0)
+                        ?.optString("text")
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                }
+            }.getOrNull()
+
+            if (!text.isNullOrBlank()) {
+                return@withContext text
             }
-        }.getOrNull()
+        }
+        null
     }
 
     /**

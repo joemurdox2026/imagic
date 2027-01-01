@@ -78,6 +78,7 @@ data class ImagicUiState(
     val currentStep: StudioStep = StudioStep.SCAN,
     val aiTierMode: AiTierMode = AiTierMode.FREE,
     val selectedMotionPreset: MotionPreset = MotionPreset.NATURAL_ALIVE,
+    val customSubjectPrompt: String = "",
     val customMotionPrompt: String = "",
     val sourceBitmap: Bitmap? = null,
     val sourceLabel: String = "Belum ada gambar",

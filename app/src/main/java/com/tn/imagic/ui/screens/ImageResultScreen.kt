@@ -53,6 +53,7 @@ import com.tn.imagic.ui.theme.ImagicColors
 @Composable
 fun ImageResultScreen(
     uiState: ImagicUiState,
+    onCustomSubjectPromptChanged: (String) -> Unit,
     onMotionPresetSelected: (MotionPreset) -> Unit,
     onRetryImage: () -> Unit,
     onDownloadImage: () -> Unit,
@@ -233,6 +234,55 @@ fun ImageResultScreen(
                             Text("Pengaturan")
                         }
                     }
+                }
+            }
+        }
+
+        // Editable Subject Description (for Free AI text-to-image accuracy)
+        if (uiState.aiTierMode == com.tn.imagic.data.AiTierMode.FREE) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ImagicColors.SurfaceCard)
+                    .border(1.dp, ImagicColors.Emerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Deskripsi Objek (Mode AI Gratis)",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = ImagicColors.EmeraldLight
+                )
+                OutlinedTextField(
+                    value = uiState.customSubjectPrompt,
+                    onValueChange = onCustomSubjectPromptChanged,
+                    placeholder = {
+                        Text("Mis: ancient stone temple carving of a person riding a bicycle")
+                    },
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ImagicColors.EmeraldLight,
+                        unfocusedBorderColor = ImagicColors.OutlineSubtle,
+                        focusedTextColor = ImagicColors.TextPrimary,
+                        unfocusedTextColor = ImagicColors.TextPrimary,
+                        focusedContainerColor = ImagicColors.DeepNavy,
+                        unfocusedContainerColor = ImagicColors.DeepNavy
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = onRetryImage,
+                    enabled = !uiState.isGeneratingImage && beforeBitmap != null,
+                    border = BorderStroke(1.dp, ImagicColors.GoldLight),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ImagicColors.GoldLight),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Buat Ulang Gambar dari Deskripsi", fontWeight = FontWeight.Bold)
                 }
             }
         }

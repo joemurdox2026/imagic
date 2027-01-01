@@ -79,7 +79,8 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 destination = AppDestination.CAMERA_SCAN,
-                currentStep = StudioStep.SCAN
+                currentStep = StudioStep.SCAN,
+                customSubjectPrompt = ""
             )
         }
     }
@@ -158,6 +159,10 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedMotionPreset = preset) }
     }
 
+    fun updateCustomSubjectPrompt(prompt: String) {
+        _uiState.update { it.copy(customSubjectPrompt = prompt) }
+    }
+
     fun updateCustomMotionPrompt(prompt: String) {
         _uiState.update { it.copy(customMotionPrompt = prompt) }
     }
@@ -174,6 +179,7 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val currentTier = _uiState.value.aiTierMode
+        val manualSubject = _uiState.value.customSubjectPrompt.trim()
 
         viewModelScope.launch {
             _uiState.update {
@@ -197,12 +203,20 @@ class ImagicViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             if (currentTier == AiTierMode.FREE) {
-                // If user has a Gemini key (free tier text/vision works!), describe the scanned image accurately
-                val geminiKey = secureKeyStore.getGeminiApiKey()
-                val description = if (!geminiKey.isNullOrBlank()) {
-                    _uiState.update { it.copy(processingMessage = "Menganalisis objek hasil scan...") }
-                    geminiApiClient.describeImageForPrompt(geminiKey, source)
-                } else null
+                val description = if (manualSubject.isNotEmpty()) {
+                    manualSubject
+                } else {
+                    val geminiKey = secureKeyStore.getGeminiApiKey()
+                    if (!geminiKey.isNullOrBlank()) {
+                        _uiState.update { it.copy(processingMessage = "Menganalisis objek hasil scan...") }
+                        geminiApiClient.describeImageForPrompt(geminiKey, source)
+                    } else null
+                }
+
+                // Store auto-detected description so user can inspect/edit it if desired
+                if (!description.isNullOrBlank() && manualSubject.isEmpty()) {
+                    _uiState.update { it.copy(customSubjectPrompt = description) }
+                }
 
                 val freeConfig = FreeAiClient.FreeConfig(
                     cfWorkerUrl = secureKeyStore.getCfWorkerUrl(),
